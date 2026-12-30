@@ -1,0 +1,94 @@
+{
+  "baseline_majority": {
+    "TP": 0,
+    "FP": 0,
+    "FN": 20,
+    "TN": 70,
+    "precision": 0.0,
+    "recall": 0.0,
+    "macro_f1": 0.4375,
+    "positive_hit": "0/20",
+    "threshold": 0.5
+  },
+  "context_only": {
+    "TP": 17,
+    "FP": 54,
+    "FN": 3,
+    "TN": 16,
+    "precision": 0.2394,
+    "recall": 0.85,
+    "macro_f1": 0.3666,
+    "positive_hit": "17/20",
+    "threshold": 0.35
+  },
+  "context_plus_text": {
+    "TP": 17,
+    "FP": 50,
+    "FN": 3,
+    "TN": 20,
+    "precision": 0.2537,
+    "recall": 0.85,
+    "macro_f1": 0.4105,
+    "positive_hit": "17/20",
+    "threshold": 0.4
+  },
+  "cv_dev_macro_f1": {
+    "context_only": "0.4560 ± 0.0850",
+    "context_plus_text": "0.4629 ± 0.0979"
+  },
+  "data": {
+    "total": 300,
+    "dev": 210,
+    "test": 90,
+    "dev_date_range": [
+      "2025-03-05",
+      "2025-04-01"
+    ],
+    "test_date_range": [
+      "2025-04-01",
+      "2025-04-03"
+    ],
+    "label_ratio": 1.5,
+    "min_age_days": 30,
+    "pos_total": 100,
+    "pos_test": 20,
+    "neg_test": 70,
+    "group_count": 12,
+    "seed": 42
+  },
+  "audit_by_follower_tier": [
+    {
+      "subgroup": "中号(260446-1125854)",
+      "n": 33,
+      "fp_rate": 0.6957,
+      "fn_rate": 0.1,
+      "macro_f1": 0.4829,
+      "TP": 9,
+      "FP": 16,
+      "FN": 1,
+      "TN": 7
+    },
+    {
+      "subgroup": "大号(>=1125854)",
+      "n": 36,
+      "fp_rate": 0.7857,
+      "fn_rate": 0.125,
+      "macro_f1": 0.3606,
+      "TP": 7,
+      "FP": 22,
+      "FN": 1,
+      "TN": 6
+    },
+    {
+      "subgroup": "小号(<260446)",
+      "n": 21,
+      "fp_rate": 0.6316,
+      "fn_rate": 0.5,
+      "macro_f1": 0.3259,
+      "TP": 1,
+      "FP": 12,
+      "FN": 1,
+      "TN": 7
+    }
+  ]
+}
