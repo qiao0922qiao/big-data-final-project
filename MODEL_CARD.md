@@ -44,7 +44,7 @@
 ## 5. 纯人工 vs 模型辅助盲测（20 条匿名样本）
 
 - **实验设置**：从留一平台测试结果中按平台分层抽 20 条匿名文案（按新 900 条结果重新抽样），`results/blind_test_20.csv` 不含标签与模型分数；测试者先纯人工独立判断并计时，再看模型建议重判；`results/blind_test_answer_key.csv` 仅用于最终核对。
-- **结果对比**（完成 1 轮实测，汇总见 `results/blind_test_summary.md` / `results/blind_test_summary.csv`）：
+- **结果对比**（实测者：战之乔 / `qiao0922qiao`，完成 1 轮；汇总见 `results/blind_test_summary.md` / `results/blind_test_summary.csv`）：
 
 | 方案 | 准确率 | 总耗时 | 平均耗时/条 |
 | --- | :---: | :---: | :---: |
