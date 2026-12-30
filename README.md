@@ -66,5 +66,5 @@ python build_dataset.py && python run_eval.py && python categorize_errors.py
 
 - [x] ≥20 条错因归类：已完成 45 条逐条归因，见 `results/error_audit_45.md` 与 `MODEL_CARD.md` 第 6 节。
 - [x] 满窗补采：900 条全部满足 ≥24 小时观察窗（每人 300 条），补采口径与来源见 `results/recapture_log.md` 与 `DATA_CARD.md` 第 2、6 节。
-- [x] 真人完成 20 条纯人工 vs 模型辅助盲测：战之乔（组长）已完成 1 轮（45.0% vs 45.0%，50.1 s vs 37.4 s；盲信偏差 3 例、人工纠偏 3 例），原始凭证为核对结果页截图，结果已回填 `MODEL_CARD.md` 第 5 节与 `results/blind_test_summary.md`；其余成员凭证陆续补入 `results/blind_test_records/`。
-- [ ] 每位成员须有 1 个关联真实 Issue 的个人提交或 PR，2–3 人组互审对方 PR 并各提至少 1 条实质意见；12/31 汇报后于 2027-01-01 18:00 前通过修订 PR 合入终版。
+- [x] 真人完成 20 条纯人工 vs 模型辅助盲测：三人各完成 1 轮（同一套 20 条、同一模型）——战之乔 45.0%→45.0%（50.1s→37.4s）、吴娜 20.0%→45.0%（54.9s→24.3s）、孙畅 60.0%→50.0%（10.0s→10.0s，快速复测、耗时不参与对比）；凭证在 `results/blind_test_records/`，三轮结果已回填 `MODEL_CARD.md` 第 5 节与汇报 PPT 第 7 页。
+- [x] 每位成员均有 1 个关联真实 Issue 的个人 PR，并交叉互审：Issue #4/#6/#8 → PR #5/#7/#9 已全部合并，互审评论见 PR #5（孙畅、吴娜）、PR #9（战之乔）、PR #7（战之乔）；12/31 汇报后如老师有新意见，2027-01-01 18:00 前另开修订 PR 合入终版。
