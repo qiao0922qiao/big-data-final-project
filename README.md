@@ -1,6 +1,6 @@
 # 大数据期末作业｜跨平台文案爆款潜力分类器
 
-三人小组：`qiao0922qiao`（组长）、`The-W-8`、`Tiam0219`
+三人小组：战之乔 `qiao0922qiao`（组长）、吴娜 `The-W-8`、孙畅 `Tiam0219`
 一句话选题：**把一条真实文案放进去，判断它在本平台能不能爆、有没有流量。**
 对标岗位：内容选题/文案策划岗；分析单元：1 条公开真实文案/标题。
 
@@ -20,9 +20,9 @@ python build_dataset.py && python run_eval.py && python categorize_errors.py
 
 | 成员 | 原始文件 | 平台 | 条数 | 热度反馈指标 |
 | --- | --- | --- | :---: | --- |
-| The-W-8 | `data/The-W-8/网易_标题党_300条.csv` | 网易新闻 | 300 | 评论总数（频道内相对） |
-| qiao0922qiao | `data/qiao0922qiao/标题党案例库_300条.csv` | 微博热搜 | 300 | 社会反响中的热度数值 |
-| Tiam0219 | `data/Tiam0219/title_dataset_300.csv` | B站 | 300 | 播放量（榜单内相对） |
+| 吴娜 `The-W-8` | `data/The-W-8/网易_标题党_300条.csv` | 网易新闻 | 300 | 评论总数（频道内相对） |
+| 战之乔 `qiao0922qiao`（组长） | `data/qiao0922qiao/标题党案例库_300条.csv` | 微博热搜 | 300 | 社会反响中的热度数值 |
+| 孙畅 `Tiam0219` | `data/Tiam0219/title_dataset_300.csv` | B站 | 300 | 播放量（榜单内相对） |
 
 标签：`y = 1[平台内相对热度倍率 >= 1.5 且发布满 24 小时]`。`X` 仅含发布前可得字段，互动指标禁入。
 > 建模实际读取满窗版 `data/The-W-8/网易_标题党_300条_recap.csv` 与 `data/qiao0922qiao/标题党案例库_300条_recap.csv`（原采集表原样保留），补采来源见 `results/recapture_log.md`。
