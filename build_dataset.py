@@ -10,8 +10,8 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = {
     "bilibili": os.path.join(HERE, "data", "Tiam0219", "title_dataset_300.csv"),
-    "netease":  os.path.join(HERE, "data", "The-W-8", "网易_标题党_300条.csv"),
-    "weibo":    os.path.join(HERE, "data", "qiao0922qiao", "标题党案例库_300条.csv"),
+    "netease":  os.path.join(HERE, "data", "The-W-8", "网易_标题党_300条_recap.csv"),
+    "weibo":    os.path.join(HERE, "data", "qiao0922qiao", "标题党案例库_300条_recap.csv"),
 }
 OUT = os.path.join(HERE, "data", "merged_clean.csv")
 LABEL_RATIO = 1.5
@@ -77,7 +77,7 @@ def load_all():
         items.append({
             "platform": "netease", "channel": r["频道"], "group_key": "N_" + r["频道"],
             "source_id": r["id"], "author_hash": "",
-            "title": r["标题"], "publish_time": r["发布时间"], "crawl_time": "2026-12-24 18:00:00",
+            "title": r["标题"], "publish_time": r["发布时间"], "crawl_time": r.get("重采时间") or "2026-12-24 18:00:00",
             "age_days": None, "feedback_value": float(r["评论总数"]),
             "feedback_metric": "comment_count", "extra_context": "",
         })
