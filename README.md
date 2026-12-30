@@ -30,6 +30,7 @@ python build_dataset.py && python run_eval.py && python categorize_errors.py
 
 | 路径 | 说明 |
 | --- | --- |
+| `12月31日课堂汇报.pptx` | 12 月 31 日课堂汇报演示文稿（12 页） |
 | `build_dataset.py` | 三份原始数据统一、打标与观察窗过滤 |
 | `run_eval.py` | 留一平台测试 + 时间切分对照的一键复现评估 |
 | `categorize_errors.py` | 45 条错例逐条人工归因（可复现） |
