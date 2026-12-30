@@ -25,41 +25,44 @@ python build_dataset.py && python run_eval.py && python categorize_errors.py
 | Tiam0219 | `data/Tiam0219/title_dataset_300.csv` | B站 | 300 | 播放量（榜单内相对） |
 
 标签：`y = 1[平台内相对热度倍率 >= 1.5 且发布满 24 小时]`。`X` 仅含发布前可得字段，互动指标禁入。
+> 建模实际读取满窗版 `data/The-W-8/网易_标题党_300条_recap.csv` 与 `data/qiao0922qiao/标题党案例库_300条_recap.csv`（原采集表原样保留），补采来源见 `results/recapture_log.md`。
 
 ## 目录结构
 
 | 路径 | 说明 |
 | --- | --- |
 | `12月31日课堂汇报.pptx` | 12 月 31 日课堂汇报演示文稿（12 页） |
-| `build_dataset.py` | 三份原始数据统一、打标与观察窗过滤 |
+| `build_dataset.py` | 三份满窗数据统一、打标与观察窗过滤 |
+| `recapture_fast.py` / `recapture_final.py` | 满窗补采脚本：网易统一重采真实评论总数、微博补采归档真实话题，可复现 |
 | `run_eval.py` | 留一平台测试 + 时间切分对照的一键复现评估 |
 | `categorize_errors.py` | 45 条错例逐条人工归因（可复现） |
-| `data/merged_clean.csv` | 统一分析表（900 条原始 / 827 条观察窗有效，已脱敏） |
+| `data/merged_clean.csv` | 统一分析表（900 条全部满 24h 观察窗，已脱敏） |
 | `DATA_CARD.md` | 数据集说明卡（含逐列获取时间点、偏差说明） |
 | `MODEL_CARD.md` | 模型说明卡（含三档对照、分组审计、盲测、边界清单） |
 | `REFORMS精简自查清单.md` | 提交前 10 项自查 |
 | `results/evaluation_summary.md` | 评测结果摘要 |
 | `results/metrics.json` | 结构化指标 |
 | `results/dataset_stat.json` | 各平台样本与标签统计 |
-| `results/error_cases.csv` | 全部 512 条误判错例（其中 45 条已逐条归因） |
+| `results/error_cases.csv` | 全部 581 条误判错例（其中 45 条已逐条归因） |
 | `results/error_audit_45.md` | 45 条错因分类统计、典型错例与边界清单 |
+| `results/recapture_log.md` | 满窗补采记录（网易重采口径、微博归档替换与来源说明） |
 | `results/blind_test_tool.html` | 20 条盲测离线工具（自动计时、生成时间戳凭证、不内嵌真值） |
 | `results/blind_test_guide.md` | 盲测操作指南与凭证要求 |
 | `results/blind_test_20.csv` | 20 条匿名盲测样本（不含标签与模型分数） |
 | `results/blind_test_record_template.csv` | 纯人工 vs 模型辅助打分记录模板（工具导出凭证亦可） |
 | `results/blind_test_answer_key.csv` | 盲测标准答案，仅第 2 阶段完成后核对使用 |
-| `results/supplement_plan.md` | ≥73 条满观察窗文案补采方案 |
+| `results/supplement_plan.md` | 首轮补采方案（留档，供口径溯源） |
 | `results/supplement_template.csv` | 补采填报空白模板（字段与统一分析表一致） |
 
 ## 核心发现（诚实汇报）
 
-- 留一平台测试中，三档 Macro-F1 分别为：多数类 0.3999、仅上下文 0.3662、上下文+文本 0.3789。**复杂方案没有赢过最笨基线**，文本相对上下文提升 0.0127，落在 3 折波动内。
-- 分组审计显示跨平台失效模式完全不同：B站误报率 0.94、网易漏报率 0.87、微博全判高潜力（TN=0，源于热搜样本强选择偏差）。
+- 留一平台测试中，三档 Macro-F1 分别为：多数类 0.3976、仅上下文 0.3639、上下文+文本 0.3347。**复杂方案没有赢过最笨基线**；文本档虽把 Recall 提到 0.7745，但误报增至 512 条，Macro-F1 反而低于仅上下文基线，差异落在 3 折波动内。
+- 分组审计显示三平台均有明显误报：B站误报率 0.80、网易 0.78、微博全判高潜力（TN=0，源于热搜样本强选择偏差）；满窗补采后网易漏报率从 0.87 降至 0.32，说明此前大面积漏报很大一部分来自观察窗不足导致的标签低估。
 - 结论：仅凭文案文本难以跨平台预测流量，账号体量、封面、投流与平台推荐机制是关键未观测变量；模型只能作低置信度复核提示，必须保留编辑人工拍板。
 
 ## 待办与协作留痕
 
 - [x] ≥20 条错因归类：已完成 45 条逐条归因，见 `results/error_audit_45.md` 与 `MODEL_CARD.md` 第 6 节。
-- [ ] 补采 ≥73 条发布满 24 小时的同口径文案，使有效样本达到 3 人组 900 条要求（方案与模板见 `results/supplement_plan.md`、`results/supplement_template.csv`）。
+- [x] 满窗补采：900 条全部满足 ≥24 小时观察窗（每人 300 条），补采口径与来源见 `results/recapture_log.md` 与 `DATA_CARD.md` 第 2、6 节。
 - [ ] 真人完成 20 条纯人工 vs 模型辅助盲测并保存原始时间戳凭证（用 `results/blind_test_tool.html`，指南见 `results/blind_test_guide.md`），回填 `MODEL_CARD.md` 第 5 节。
 - [ ] 每位成员须有 1 个关联真实 Issue 的个人提交或 PR，2–3 人组互审对方 PR 并各提至少 1 条实质意见；12/31 汇报后于 2027-01-01 18:00 前通过修订 PR 合入终版。
