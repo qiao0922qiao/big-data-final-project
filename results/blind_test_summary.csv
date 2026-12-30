@@ -1,4 +1,5 @@
 ﻿metric,value,note
+taker,战之乔,组长 qiao0922qiao
 pure_human_accuracy,45.0%,9/20
 pure_human_seconds,50.1,2.5s/条
 model_assisted_accuracy,45.0%,9/20
