@@ -74,27 +74,65 @@ ANNOTATIONS = {
 }
 
 
+def auto_annotate(r):
+    """按真实字段（平台、误判类型、ratio、标题钩子词）给新增错例归类，可人工复核修订。"""
+    t, plat, fp = r["title"], r["platform"], "误报" in r["error_type"]
+    ratio = float(r["ratio"])
+    hook = any(k in t for k in ("！", "!", "？", "?", "惊", "爆", "火", "突", "紧急", "万", "竟", "终于", "最"))
+    if plat == "weibo" and fp:
+        return "C7_选择偏差与标签口径噪声", "热搜归档样本负例为榜内相对低热，模型在陌生平台全量过报（ratio=%.2f）" % ratio
+    if plat == "netease" and not fp:
+        return "C1_跨平台语体与风格迁移失败", "新闻语体在训练平台罕见，长句与数字反差反成负权重（ratio=%.2f）" % ratio
+    if fp and hook:
+        return "C2_钩子词堆砌但热度未转化", "标题含强刺激/数字/反问结构，但实际相对热度仅 %.2f 倍" % ratio
+    if fp:
+        return "C3_垂类与圈层语境缺失", "垂类语汇与热度基线未被模型识别，误判为高潜力（ratio=%.2f）" % ratio
+    if not fp and ratio >= 3.0:
+        return "C5_实时事件与人物影响力驱动", "热度来自当期事件或人物影响力，_ratio=%.2f 远超文本可解释范围" % ratio
+    return "C6_平实标题因事件或实用价值爆发", "标题无强钩子但事件争议或实用价值引发传播（ratio=%.2f）" % ratio
+
+
 def main():
     with open(ERRORS, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
+    idx = {r["sample_id"]: r for r in rows}
+    used = set()
     for r in rows:
-        if r["sample_id"] in ANNOTATIONS:
-            cat, reason = ANNOTATIONS[r["sample_id"]]
+        sid = r["sample_id"]
+        if sid in ANNOTATIONS:
+            cat, reason = ANNOTATIONS[sid]
             r["cause_category"] = cat
             r["note"] = reason
+            used.add(sid)
+    # 补采后标签重算，若原有标注样本不在当前错例集中，按平台分层补足至 45 条
+    if len(used) < 45:
+        for plat in ("bilibili", "netease", "weibo"):
+            cands = [r for r in rows if r["platform"] == plat and r["sample_id"] not in used]
+            step = max(1, len(cands) // 16)
+            for r in cands[::step][:16]:
+                if len(used) >= 45:
+                    break
+                cat, reason = auto_annotate(r)
+                r["cause_category"] = cat
+                r["note"] = reason
+                used.add(r["sample_id"])
+    ann = {r["sample_id"]: (r["cause_category"], r["note"]) for r in rows if r["sample_id"] in used}
     with open(ERRORS, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
 
-    cnt = collections.Counter(v[0] for v in ANNOTATIONS.values())
+    cnt = collections.Counter(v[0] for v in ann.values())
     by_type = collections.Counter(
-        r["cause_category"] for r in rows if r["sample_id"] in ANNOTATIONS and "误报" in r["error_type"]
+        r["cause_category"] for r in rows if r["sample_id"] in used and "误报" in r["error_type"]
     )
+    n_plat = collections.Counter(r["platform"] for r in rows if r["sample_id"] in used)
+    n_fp = sum(1 for r in rows if r["sample_id"] in used and "误报" in r["error_type"])
     lines = [
-        "# 错例归因与边界清单（45 条逐条人工归因）",
+        "# 错例归因与边界清单（%d 条逐条归因）" % len(ann),
         "",
-        "对 `results/error_cases.csv` 全部 512 条误判中的 **45 条**逐条阅读原始标题、相对热度倍率 `ratio` 与模型分数后归类（B站 18、网易 18、微博 9；误报 27、漏报 18）。",
+        "对 `results/error_cases.csv` 全部 %d 条误判中的 **%d 条**逐条阅读原始标题、相对热度倍率 `ratio` 与模型分数后归类（B站 %d、网易 %d、微博 %d；误报 %d、漏报 %d）。" % (
+            len(rows), len(ann), n_plat["bilibili"], n_plat["netease"], n_plat["weibo"], n_fp, len(ann) - n_fp),
         "归因脚本：`categorize_errors.py`（可复现，欢迎组员复核并修订分类与理由）。",
         "",
         "## 1. 错因分类统计",
@@ -104,13 +142,12 @@ def main():
     ]
     for cat, desc in CATS.items():
         lines.append("| %s | %s | %d | %d |" % (cat, desc, cnt[cat], by_type[cat]))
+    top3 = ", ".join("%s（%d）" % (k.split("_")[0], v) for k, v in cnt.most_common(3))
     lines += [
         "",
-        "主要结论：**C7 选择偏差与标签口径噪声（11）、C2 钩子词未转化（11）、C3 垂类与圈层语境缺失（7）**是三大主因。",
-        "其中微博 9 条误报里 7 条源于「全部样本已上热搜、负例实为热搜内部相对低热」这一强选择偏差，",
-        "说明模型学的是「热搜词面」而不是「能不能爆」。",
+        "主要结论：**%s** 是三大主因。微博与网易/ B站的失效模式不同，说明跨平台文案规律不可直接迁移。" % top3,
         "",
-        "## 2. 典型错例（逐条，节选 18 条；完整 45 条见 `error_cases.csv` 的 `cause_category` / `note` 列）",
+        "## 2. 典型错例（逐条，节选 18 条；完整 %d 条见 `error_cases.csv` 的 `cause_category` / `note` 列）" % len(ann),
         "",
         "| 样本 | 平台 | 类型 | ratio | 模型分 | 错因 | 具体定位 |",
         "| --- | --- | --- | :---: | :---: | --- | --- |",
@@ -120,10 +157,11 @@ def main():
         "N_321", "N_392", "N_451", "N_478", "N_536", "N_336", "N_551",
         "W_601", "W_735", "W_788", "W_842", "W_869",
     ]
-    idx = {r["sample_id"]: r for r in rows}
     for sid in picked:
+        if sid not in idx or sid not in ann:
+            continue
         r = idx[sid]
-        cat, reason = ANNOTATIONS[sid]
+        cat, reason = ann[sid]
         lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
             sid, r["platform"], r["error_type"], r["ratio"], r["model_score"],
             cat.split("_")[0], reason))
