@@ -46,11 +46,13 @@ python build_dataset.py && python run_eval.py && python categorize_errors.py
 | `results/error_cases.csv` | 全部 581 条误判错例（其中 45 条已逐条归因） |
 | `results/error_audit_45.md` | 45 条错因分类统计、典型错例与边界清单 |
 | `results/recapture_log.md` | 满窗补采记录（网易重采口径、微博归档替换与来源说明） |
-| `results/blind_test_tool.html` | 20 条盲测离线工具（自动计时、生成时间戳凭证、不内嵌真值） |
+| `results/blind_test_tool.html` | 20 条盲测离线工具（自动计时、生成时间戳凭证；不内嵌真值，核对阶段须选择答案文件） |
 | `results/blind_test_guide.md` | 盲测操作指南与凭证要求 |
 | `results/blind_test_20.csv` | 20 条匿名盲测样本（不含标签与模型分数） |
 | `results/blind_test_record_template.csv` | 纯人工 vs 模型辅助打分记录模板（工具导出凭证亦可） |
 | `results/blind_test_answer_key.csv` | 盲测标准答案，仅第 2 阶段完成后核对使用 |
+| `results/blind_test_summary.md` / `.csv` | 已完成一轮盲测的实测结果汇总与回填摘要 |
+| `results/blind_test_records/` | 各成员本人盲测原始凭证（导出的 CSV 与核对页截图） |
 | `results/supplement_plan.md` | 首轮补采方案（留档，供口径溯源） |
 | `results/supplement_template.csv` | 补采填报空白模板（字段与统一分析表一致） |
 
@@ -64,5 +66,5 @@ python build_dataset.py && python run_eval.py && python categorize_errors.py
 
 - [x] ≥20 条错因归类：已完成 45 条逐条归因，见 `results/error_audit_45.md` 与 `MODEL_CARD.md` 第 6 节。
 - [x] 满窗补采：900 条全部满足 ≥24 小时观察窗（每人 300 条），补采口径与来源见 `results/recapture_log.md` 与 `DATA_CARD.md` 第 2、6 节。
-- [ ] 真人完成 20 条纯人工 vs 模型辅助盲测并保存原始时间戳凭证（用 `results/blind_test_tool.html`，指南见 `results/blind_test_guide.md`），回填 `MODEL_CARD.md` 第 5 节。
+- [x] 真人完成 20 条纯人工 vs 模型辅助盲测：已完成 1 轮（45.0% vs 45.0%，50.1 s vs 37.4 s；盲信偏差 3 例、人工纠偏 3 例），原始凭证为核对结果页截图，结果已回填 `MODEL_CARD.md` 第 5 节与 `results/blind_test_summary.md`；其余成员凭证陆续补入 `results/blind_test_records/`。
 - [ ] 每位成员须有 1 个关联真实 Issue 的个人提交或 PR，2–3 人组互审对方 PR 并各提至少 1 条实质意见；12/31 汇报后于 2027-01-01 18:00 前通过修订 PR 合入终版。
