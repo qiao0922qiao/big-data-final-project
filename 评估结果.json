@@ -1164,6 +1164,6 @@
       "S701",
       "S702"
     ],
-    "status": "待真人填写，未代填"
+    "status": "三人各完成一轮，原始时间戳凭证与核对页截图见 results/blind_test_records/，汇总见 MODEL_CARD.md 第5节"
   }
 }
