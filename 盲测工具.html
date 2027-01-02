@@ -48,7 +48,11 @@
       <input type="text" id="taker" placeholder="输入测试者姓名或代号（必填）">
       <button id="startBtn">开始第 1 阶段：纯人工判断</button>
     </div>
-    <div class="note">规则：20 条匿名官号文案（只显示条线、标题/文案、内容简介、热梗模板，隐藏账号名与真值）按固定顺序逐条出现，选定后不可回退修改；每条耗时从展示时刻自动计到提交时刻。第 1 阶段全部完成后才解锁模型建议。</div>
+    <div class="note">规则：20 条匿名官号文案（只显示条线、标题/文案、内容简介、热梗模板，隐藏账号名与真值）按固定顺序逐条出现，选定后不可回退修改；每条耗时从展示时刻自动计到提交时刻。第 1 阶段全部完成后才解锁模型建议。进度自动保存在本机浏览器，刷新不会丢失。</div>
+    <div id="resumeBox" class="hidden" style="margin-top:10px">
+      <span class="meta" id="resumeMsg"></span>
+      <button id="resumeBtn" class="ghost" style="margin-left:8px">恢复上次进度</button>
+    </div>
   </div>
 
   <div class="card hidden" id="itemCard">
@@ -109,9 +113,39 @@ const state = {
 const $ = id => document.getElementById(id);
 const iso = () => new Date().toISOString();
 const fmt = s => s.replace("T", " ").slice(0, 19);
+const LS_KEY = "wangan_blind_tool_v1";
 
 function show(id){ $(id).classList.remove("hidden"); }
 function hide(id){ $(id).classList.add("hidden"); }
+function saveState(){
+  try{
+    const snap = {taker:state.taker,runId:state.runId,startedAt:state.startedAt,finishedAt:state.finishedAt,
+      phase:state.phase,idx:state.idx,p1:state.p1,p2:state.p2,key:state.key,result:state.result};
+    localStorage.setItem(LS_KEY, JSON.stringify(snap));
+  }catch(e){}
+}
+function tryResumePrompt(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(!raw) return;
+    const s = JSON.parse(raw);
+    if(!s || !s.taker || !s.phase) return;
+    window._saved = s;
+    $("resumeMsg").textContent = "检测到未完成的盲测进度：" + s.taker + "（第 " + s.phase + " 阶段，已判 " + (Object.keys(s.p1||{}).length + Object.keys(s.p2||{}).length) + " / 40 条）";
+    show("resumeBox");
+  }catch(e){}
+}
+$("resumeBtn").onclick = () => {
+  const s = window._saved; if(!s) return;
+  Object.assign(state, s);
+  $("taker").value = state.taker;
+  hide("startCard"); hide("betweenCard"); hide("verifyCard"); hide("itemCard");
+  if(state.finishedAt){ show("verifyCard"); }
+  else if(state.phase===1 && Object.keys(state.p1||{}).length>=ITEMS.length){ show("betweenCard"); $("betweenMsg").textContent="第 1 阶段已完成，点击进入第 2 阶段。"; }
+  else { show("itemCard"); renderItem(); }
+  if(Object.keys(state.result||{}).length){ $("exportBtn").disabled=false; $("csvTextBtn").disabled=false; $("summaryBtn").disabled=false; }
+};
+tryResumePrompt();
 
 $("startBtn").onclick = () => {
   const t = $("taker").value.trim();
@@ -121,6 +155,7 @@ $("startBtn").onclick = () => {
   state.startedAt = iso();
   state.phase = 1; state.idx = 0;
   hide("startCard"); show("itemCard");
+  saveState();
   renderItem();
 };
 
@@ -163,6 +198,7 @@ $("nextBtn").onclick = () => {
   if(state.phase === 1) state.p1[id] = rec; else state.p2[id] = rec;
   state.idx++;
   clearInterval(window._tick);
+  saveState();
   if(state.idx < ITEMS.length){ renderItem(); return; }
   hide("itemCard");
   if(state.phase === 1){
@@ -178,6 +214,7 @@ $("nextBtn").onclick = () => {
 $("phase2Btn").onclick = () => {
   state.phase = 2; state.idx = 0;
   hide("betweenCard"); show("itemCard");
+  saveState();
   renderItem();
 };
 
@@ -188,6 +225,7 @@ function loadKeyText(text){
   state.key = key;
   const ok = Object.keys(key).length >= ITEMS.length;
   $("verifyBtn").disabled = !ok;
+  saveState();
   if(!ok) alert("答案不足 20 条，请确认粘贴的是完整的 盲测答案_key.csv（含表头共 21 行）");
 }
 $("keyFile").onchange = e => {
@@ -228,6 +266,7 @@ $("verifyBtn").onclick = () => {
       human1:a.label, human2:b.label, sec1:a.seconds, sec2:b.seconds, ok1, ok2, kind});
   });
   state.result = {c1,c2,cm,s1,s2,cases};
+  saveState();
   const pct = x => (x/20*100).toFixed(1) + "%";
   const bias = cases.filter(x=>x.kind.startsWith("盲信偏差"));
   const fix = cases.filter(x=>x.kind.startsWith("人工纠偏"));
