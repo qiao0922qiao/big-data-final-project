@@ -120,8 +120,8 @@ def rules(title, desc, line):
         suggestions.append("保持现有信息密度，无需大改；发布前仍建议核对事实与口径")
     return reasons, suggestions
 
-def review(account, title, desc="", line="其他"):
-    p = proba(title, desc, line)
+def review(account, title, desc="", line="其他", month=1, hist_med=None):
+    p = proba(title, desc, line, month, hist_med)
     level = max(p, key=lambda k: p[k])
     if p[2] >= TH_OVER:
         level = 2

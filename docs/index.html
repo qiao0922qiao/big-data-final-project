@@ -139,8 +139,8 @@ footer{border-top:1px solid var(--line);padding:28px 0 44px;color:var(--muted);f
 
 <section id="demo">
   <div class="wrap">
-    <h2>交互预审演示</h2>
-    <p class="sub">与仓库内 <code>python 预审器.py</code> 逐字段等价（45 组真实与边界样本比对 0 差异），无需联网、不上传输入内容。</p>
+    <h2>交互预审演示 <span class="tagline" style="vertical-align:middle;margin-left:6px">Python 同源模型 · model_b2.json</span></h2>
+    <p class="sub">与仓库内 <code>python 预审器.py</code> 逐字段等价（45 组真实与边界样本比对 0 差异），无需联网、不上传输入内容。本页为 GitHub Pages 静态同源版；<strong>若需 HTML 直接调用 Python 实时演算并回显 Python 版本、模型 MD5、调用语句与原始 JSON</strong>，请在项目根目录运行 <code>python 预审器服务.py</code> 后打开 <code>http://127.0.0.1:8765/</code>（源码见 <code>预审器服务.py</code> 与 <code>预审器网页.html</code>）。</p>
     <div class="demo">
       <div class="card pad">
         <div class="form-row">
@@ -323,8 +323,9 @@ footer{border-top:1px solid var(--line);padding:28px 0 44px;color:var(--muted);f
         <span class="tagline green">可复现</span>
         <h3>在项目根目录运行</h3>
         <pre><code>python run_eval.py
-python 预审器.py</code></pre>
-        <p style="margin-top:12px"><code>run_eval.py</code> 重算三档阶梯、混淆矩阵、分组审计与典型错例清单；<code>预审器.py</code> 加载 <code>model_b2.json</code> 输出五项预审结果。本演示页在浏览器内用同一份模型参数推理，与 Python 输出逐字段一致。</p>
+python 预审器.py
+python 预审器服务.py   # HTML 调用 Python 实时演算</code></pre>
+        <p style="margin-top:12px"><code>run_eval.py</code> 重算三档阶梯、混淆矩阵、分组审计与典型错例清单；<code>预审器.py</code> 加载 <code>model_b2.json</code> 输出五项预审结果；<code>预审器服务.py</code> 启动本机 Python 服务，供 <code>预审器网页.html</code> 通过 <code>/api/review</code> 实时调用。本演示页在浏览器内用同一份模型参数推理，与 Python 输出逐字段一致。</p>
       </div>
       <div class="card pad">
         <span class="tagline">小组与留痕</span>
