@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 用纯 Python 标准库生成课程交付物：
-  1) 12月31日课堂汇报.pptx（16:9，10 页）
+  1) 课堂汇报.pptx（16:9，9 页）
   2) 评测与审计报告.docx（完整章节与表格）
 所有数字来自 评估结果.json，不手写编造。
 """
@@ -186,7 +186,7 @@ slides.append(header("8. 20 条盲测实测结果与协作留痕", "真实性")
     + card("纠偏、盲信与统计口径", "纠偏：吴娜 S122/S160/S463 等 8 例、孙畅 S367、组长 S161/S226/S463；盲信：S186/S701、S125、S211/S701。三人模型单独均 65.0%；孙畅准确率持平、仅省时 42.3 s。n=20 分布不均，三轮分列不合并求均值，不宣称「稳定提升 30 个百分点」；*组长知悉答案，非独立。", 4050000, 1180000, RED)
     + card("公平性边界与待补事项", "纠偏与盲信集中在文旅条线，与文旅过载 FPR 0.439（非文旅 0.2198）一致；模型只作人工复核提示，不作自动判罚。复现：python run_eval.py && python 预审器.py。待补：双人复标与 Cohen's Kappa、每人关联真实 Issue 的个人提交与互审 PR。", 5350000, 1100000, GREEN))
 
-pptx_path = os.path.join(HERE, "12月31日课堂汇报.pptx")
+pptx_path = os.path.join(HERE, "课堂汇报.pptx")
 ct = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
