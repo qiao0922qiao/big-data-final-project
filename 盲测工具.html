@@ -80,6 +80,11 @@
     <h2>第 2 阶段完成｜核对答案与导出凭证</h2>
     <p class="meta">请选择标准答案文件 <code>盲测答案_key.csv</code> 进行核对（答案只在核对阶段读取，不内嵌在本工具中）。</p>
     <div class="row"><input type="file" id="keyFile" accept=".csv"> <button id="verifyBtn" disabled>核对并生成凭证</button></div>
+    <div style="margin-top:10px">
+      <div class="meta">若文件选择弹窗打不开或卡住，可直接用记事本打开 <code>盲测答案_key.csv</code>，把全部内容粘贴到下面，再点「用粘贴内容核对」：</div>
+      <textarea id="keyPaste" rows="4" style="width:100%;margin-top:6px;border:1px solid var(--line);border-radius:6px;padding:8px;font:12px/1.5 Consolas,monospace" placeholder="sample_id,y_true&#10;S083,2&#10;S122,1&#10;...（共 20 行）"></textarea>
+      <div class="row" style="margin-top:6px"><button id="pasteBtn" class="ghost">用粘贴内容核对</button></div>
+    </div>
     <div id="resultBox"></div>
     <div class="row" style="margin-top:14px">
       <button id="exportBtn" disabled>导出带时间戳的原始凭证 CSV</button>
@@ -171,17 +176,23 @@ $("phase2Btn").onclick = () => {
   renderItem();
 };
 
+function loadKeyText(text){
+  const rows = parseCSV(String(text || ""));
+  const key = {};
+  rows.forEach(r => { if(r.sample_id) key[r.sample_id] = Number(r.y_true); });
+  state.key = key;
+  const ok = Object.keys(key).length >= ITEMS.length;
+  $("verifyBtn").disabled = !ok;
+  if(!ok) alert("答案不足 20 条，请确认粘贴的是完整的 盲测答案_key.csv（含表头共 21 行）");
+}
 $("keyFile").onchange = e => {
   const f = e.target.files[0];
   if(!f) return;
   const rd = new FileReader();
-  rd.onload = () => {
-    state.key = {};
-    parseCSV(String(rd.result)).forEach(r => { state.key[r.sample_id] = Number(r.y_true); });
-    $("verifyBtn").disabled = Object.keys(state.key).length < ITEMS.length;
-  };
+  rd.onload = () => loadKeyText(rd.result);
   rd.readAsText(f, "utf-8");
 };
+$("pasteBtn").onclick = () => loadKeyText($("keyPaste").value);
 
 function parseCSV(text){
   text = text.replace(/^\uFEFF/, "");
@@ -222,7 +233,7 @@ $("verifyBtn").onclick = () => {
     "<tr><td>模型单独（参考）</td><td>" + pct(cm) + "（" + cm + "/20）</td><td>—</td><td>—</td></tr></table>" +
     "<p style='margin:12px 0 4px'><strong>盲信偏差 " + bias.length + " 例</strong>，" +
     "<strong>人工纠偏 " + fix.length + " 例</strong>。详细逐条对照见下方与导出 CSV。</p>" +
-    "<div style='max-height:280px;overflow:auto'><table><tr><th>样本</th><th>平台</th><th>真值</th><th>模型</th><th>纯人工</th><th>辅助后</th><th>结论</th></tr>" +
+    "<div style='max-height:280px;overflow:auto'><table><tr><th>样本</th><th>条线</th><th>真值</th><th>模型</th><th>纯人工</th><th>辅助后</th><th>结论</th></tr>" +
     cases.map(x=>"<tr><td>"+x.sample_id+"</td><td>"+x.line+"</td><td>"+x.y_true+"</td><td>"+x.model_pred+"</td><td>"+x.human1+"</td><td>"+x.human2+"</td><td><span class='pill "+(x.kind.startsWith("盲信")||x.kind.startsWith("人工纠偏")?"bad":"ok")+"'>"+x.kind+"</span></td></tr>").join("") +
     "</table></div>";
   $("exportBtn").disabled = false;
