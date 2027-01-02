@@ -6,6 +6,8 @@
 
 **可交互演示与公开作品集（进阶加分项一）**：<https://qiao0922qiao.github.io/big-data-final-project/>（GitHub Pages，仅发布 `docs/`，纯静态无后端；浏览器内运行与 `预审器.py` 完全一致的 B2 推理，不含盲测答案与测试集真值）。
 
+**HTML + Python 实时演算（同一模型的本机调用版）**：在项目根目录运行 `python 预审器服务.py`，浏览器打开 `http://127.0.0.1:8765/`；`预审器网页.html` 通过 `POST /api/review` 实时调用 `预审器.py::review()`，界面回显 Python 版本、`model_b2.json` MD5、调用语句、服务端耗时与 Python 原始返回 JSON，并与浏览器同源复刻做逐字段一致性校验（已实测 Python / API / 前端三方一致）。
+
 ## 一键复现（核心指标）
 
 在项目根目录执行，约 3 秒：
@@ -23,7 +25,8 @@ python run_eval.py && python 预审器.py
 | 路径 | 说明 |
 | --- | --- |
 | `run_eval.py` | 三分类训练与锁死测试集评估脚本（一键复现入口；本地开发版同名 `train_classifier.py`） |
-| `预审器.py` | 发布前预审交互脚本（含示例「冀冀棒、钵钵冀、冀你太美」） |
+| `预审器.py` | 发布前预审交互脚本（含示例「冀冀棒、钵钵冀、冀你太美」；`review()` 支持可选 `month`、`hist_med`，默认行为不变） |
+| `预审器服务.py` / `预审器网页.html` | Python 标准库本机 HTTP 服务与 HTML 实时调用页：`POST /api/review` 由 Python 实时演算并回显 Python 标识、模型 MD5、调用语句与原始 JSON，另做前后端逐字段一致性校验 |
 | `model_b2.json` | B2 主方案模型参数，供预审器直接加载，无需重训 |
 | `评估结果.json` | 全部结构化指标、混淆矩阵、分组审计与副任务结果 |
 | `DATA_CARD.md` / `MODEL_CARD.md` | 按 REFORMS 精简模板填实的数据卡与模型卡 |
