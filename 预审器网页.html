@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>官号文案网感预审器 · HTML + Python 实时演算</title>
+<style>
+:root{--ink:#16233b;--ink2:#3c4b66;--muted:#6b7993;--line:#e3e9f2;--bg:#f5f7fb;--card:#fff;
+ --brand:#1d4ed8;--brand-soft:#eaf1ff;--ok:#0f766e;--ok-soft:#e6f6f3;--warn:#b45309;--warn-soft:#fff4e5;
+ --danger:#b91c1c;--danger-soft:#fdecec;--shadow:0 8px 30px rgba(22,35,59,.06)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1140px;margin:0 auto;padding:0 22px}
+.top{background:#fff;border-bottom:1px solid var(--line);padding:14px 0}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.title{font-size:17px;font-weight:800;display:flex;align-items:center;gap:10px}
+.pybadge{display:inline-flex;align-items:center;gap:6px;background:#e6f6f3;color:#0f766e;border:1px solid #b8e6de;
+ padding:5px 12px;border-radius:999px;font-size:12px;font-weight:800}
+.pybadge.off{background:var(--danger-soft);color:var(--danger);border-color:#f5c6c6}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.meta{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+h1{margin:30px 0 8px;font-size:30px;letter-spacing:-.02em}
+.lead{color:var(--ink2);margin:0 0 22px;max-width:860px}
+.status{padding:12px 16px;border-radius:12px;font-size:13.5px;margin-bottom:18px;border:1px solid var(--line);background:#fff}
+.status.ok{background:var(--ok-soft);border-color:#b8e6de;color:#0b5c56}
+.status.err{background:var(--danger-soft);border-color:#f5c6c6;color:#991b1b}
+code{background:#eef2f9;padding:2px 7px;border-radius:6px;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;color:#1e3a8a}
+.demo{display:grid;grid-template-columns:1.05fr .95fr;gap:20px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:24px}
+.form-row{margin-bottom:15px}label{display:block;font-size:13px;font-weight:700;color:var(--ink2);margin-bottom:6px}
+label .hint{font-weight:400;color:var(--muted);font-size:12px}
+input,textarea,select{width:100%;padding:10px 12px;border:1px solid #d5deec;border-radius:10px;font:inherit;color:var(--ink);background:#fbfcfe;outline:none}
+input:focus,textarea:focus,select:focus{border-color:var(--brand);box-shadow:0 0 0 3px #eaf1ff;background:#fff}
+textarea{resize:vertical;min-height:92px}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.examples{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 18px}
+.examples button{border:1px solid #d5deec;background:#fff;color:var(--ink2);border-radius:999px;padding:5px 12px;font-size:12.5px;cursor:pointer}
+.examples button:hover{border-color:var(--brand);color:var(--brand)}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.primary{border:0;border-radius:10px;padding:11px 22px;background:var(--brand);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.primary:hover{background:#1741b5}
+.ghost{border:1px solid var(--line);border-radius:10px;padding:11px 16px;background:#fff;color:var(--ink2);font:inherit;cursor:pointer}
+.result-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:15px;border-bottom:1px solid var(--line)}
+.badge{padding:7px 14px;border-radius:999px;font-weight:800;font-size:15px}
+.badge.l0{background:var(--ok-soft);color:var(--ok)}.badge.l1{background:var(--brand-soft);color:var(--brand)}.badge.l2{background:var(--danger-soft);color:var(--danger)}
+.flag{font-size:12.5px;font-weight:700;padding:6px 11px;border-radius:999px;background:var(--warn-soft);color:var(--warn)}
+.flag.no{background:var(--ok-soft);color:var(--ok)}
+.risk{margin:16px 0}.risk .top{display:flex;align-items:baseline;justify-content:space-between}
+.risk .big{font-size:30px;font-weight:800;letter-spacing:-.03em}
+.bar{height:9px;border-radius:999px;background:#eaf0f8;overflow:hidden;margin-top:7px}
+.bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#f59e0b,#dc2626)}
+.probs{display:grid;gap:8px;margin:16px 0}
+.prob-line{display:grid;grid-template-columns:104px 1fr 50px;gap:10px;align-items:center;font-size:12.5px;color:var(--ink2)}
+.prob-line .bar{height:7px;margin:0}.prob-line .bar i{background:var(--brand)}
+.prob-line:nth-child(1) .bar i{background:#64748b}.prob-line:nth-child(3) .bar i{background:#0f766e}
+.block{margin-top:14px}.block h3{margin:0 0 7px;font-size:13.5px;color:var(--ink2)}
+.block ul{margin:0;padding-left:20px;color:var(--ink2);font-size:13.5px}.block li{margin:4px 0}
+.trace{margin-top:16px;padding:12px 14px;border-radius:10px;background:#f7f9fd;border:1px solid var(--line);font-size:12px;color:var(--ink2)}
+.trace .row{margin:3px 0;word-break:break-all}
+.consist{margin-top:10px;padding:9px 12px;border-radius:9px;font-size:12.5px;font-weight:700}
+.consist.yes{background:var(--ok-soft);color:var(--ok)}.consist.no{background:var(--danger-soft);color:var(--danger)}
+pre{background:#16233b;color:#e8eefc;padding:13px 15px;border-radius:10px;overflow:auto;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;max-height:260px;margin:8px 0 0}
+.empty{color:var(--muted);text-align:center;padding:34px 0}
+.note{margin-top:18px;padding:13px 16px;border-left:4px solid var(--warn);background:var(--warn-soft);color:#7c3f0a;border-radius:0 10px 10px 0;font-size:13.5px}
+@media(max-width:860px){.demo{grid-template-columns:1fr}h1{font-size:25px}}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="wrap">
+    <div class="title">官号文案网感预审器 <span class="pybadge off" id="pyBadge"><span class="dot"></span>正在连接 Python…</span></div>
+    <div class="meta" id="pyMeta">引擎：预审器.py::review() | 等待 /api/health</div>
+  </div>
+</div>
+<div class="wrap">
+  <h1>HTML 界面 × Python 实时演算</h1>
+  <p class="lead">点击「开始预审」后，浏览器向本机 Python 服务 <code>POST /api/review</code>，由 <code>预审器.py</code> 加载 <code>model_b2.json</code> 实时完成三分类与可解释规则推理，并把 Python 版本、模型 MD5、调用语句、耗时与原始 JSON 回显在界面上；下方同时做浏览器同源复刻的逐字段一致性校验。</p>
+  <div class="status" id="status">正在检测 Python 实时演算服务…</div>
+
+  <div class="demo">
+    <div class="card">
+      <div class="form-row"><label>账号名称</label><input id="account" value="河北文旅"></div>
+      <div class="two">
+        <div class="form-row"><label>账号条线</label><select id="line">
+          <option>文旅</option><option>公安</option><option>融媒</option><option>央媒</option><option>卫健</option>
+          <option>媒体</option><option>消防</option><option>铁路</option><option>气象</option><option>军工</option>
+          <option>团群</option><option>反诈</option><option>检察</option><option>高校</option><option>司法</option>
+          <option>文博</option><option>其他</option></select></div>
+        <div class="form-row"><label>发布月份</label><input id="month" type="number" min="1" max="12" value="1"></div>
+      </div>
+      <div class="form-row"><label>标题 / 文案原文</label><textarea id="title">冀冀棒、钵钵冀、冀你太美</textarea></div>
+      <div class="form-row"><label>内容简介（一句话） <span class="hint">选填，发布前可得</span></label><input id="desc" value="介绍河北文旅资源与特色美食"></div>
+      <div class="form-row"><label>账号此前历史点赞中位数 <span class="hint">选填；仅用预测日前 ≥7 天历史；当前点赞/转发/评论不入模</span></label><input id="hist" type="number" min="0" placeholder="留空按无历史处理"></div>
+      <div class="examples">
+        <span style="font-size:12px;color:var(--muted);align-self:center">示例：</span>
+        <button type="button" data-ex="0">谐音叠字</button>
+        <button type="button" data-ex="1">模板夸张</button>
+        <button type="button" data-ex="2">克制祝福</button>
+        <button type="button" data-ex="3">信息型通稿</button>
+      </div>
+      <div class="actions">
+        <button class="primary" id="go">开始预审（Python 实时演算）</button>
+        <button class="ghost" id="copy">复制 Python 返回 JSON</button>
+      </div>
+    </div>
+    <div class="card" id="result"><div class="empty">等待 Python 实时演算结果…</div></div>
+  </div>
+  <div class="note"><strong>用途边界：</strong>模型仅作人工复核提示，不作自动判罚。锁死测试集 B2 Macro-F1 0.4668、过载 Recall 0.8000 / Precision 0.2632（20 命中 / 56 误报）、文旅过载 FPR 0.439 为非文旅 0.2198 的两倍。启动本机服务：<code>python 预审器服务.py</code>，打开 <code>http://127.0.0.1:8765/</code>。</div>
+</div>
+<script src="docs/model_b2.js"></script>
+<script src="docs/rules_lexicon.js"></script>
+<script src="docs/app.js"></script>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const EXAMPLES=[
+    {account:"河北文旅",line:"文旅",month:1,title:"冀冀棒、钵钵冀、冀你太美",desc:"介绍河北文旅资源与特色美食",hist:""},
+    {account:"某文旅账号",line:"文旅",month:1,title:"谁懂啊家人们！这波直接封神太美了！！",desc:"景区新年活动宣传",hist:""},
+    {account:"好客山东",line:"文旅",month:1,title:"2027，第一天。好客山东祝您新年快乐，万事顺遂，愿与您早日山东相见～",desc:"元旦祝福",hist:""},
+    {account:"某交通发布",line:"铁路",month:3,title:"铁路部门提醒：旅客可通过官方渠道查询列车正晚点信息，出行前请核对车票乘车日期。",desc:"出行服务提醒",hist:"6877"}
+  ];
+  let lastJson="";
+  function h(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+  function inputs(){
+    return {account:$("account").value.trim(),line:$("line").value,
+      month:$("month").value===""?1:Number($("month").value),
+      title:$("title").value.trim(),desc:$("desc").value.trim(),
+      hist:$("hist").value===""?null:Number($("hist").value)};
+  }
+  async function health(){
+    try{
+      const r=await fetch("/api/health",{cache:"no-store"});
+      if(!r.ok) throw new Error("HTTP "+r.status);
+      const d=await r.json();
+      $("pyBadge").className="pybadge";
+      $("pyBadge").innerHTML='<span class="dot"></span>Python 实时演算已连接';
+      $("pyMeta").textContent="Python "+d.python_version+" | model_b2.json MD5 "+d.model_md5.slice(0,12)+" | "+d.entry;
+      $("status").className="status ok";
+      $("status").innerHTML='<strong>Python 实时演算服务在线</strong>：引擎 '+h(d.engine)+'；过载阈值 '+d.threshold_over+'；Python '+h(d.python_version)+'；模型 MD5 <code>'+h(d.model_md5)+'</code>。每次预审均由 Python 服务实时计算。';
+      return true;
+    }catch(e){
+      $("pyBadge").className="pybadge off";
+      $("pyBadge").innerHTML='<span class="dot"></span>Python 服务未连接';
+      $("pyMeta").textContent="请先在项目根目录运行：python 预审器服务.py";
+      $("status").className="status err";
+      $("status").innerHTML='<strong>尚未连接 Python 实时演算服务</strong>。请在「分类器」目录执行 <code>python 预审器服务.py</code>，然后用浏览器打开 <code>http://127.0.0.1:8765/</code>（不要直接双击本 HTML 文件，否则无法请求 /api/review）。';
+      return false;
+    }
+  }
+  function render(resp,consist){
+    const o=resp.result, lv={"0 无网感":0,"1 克制有网感":1,"2 网感过载":2}[o["网感等级"]];
+    const cls=["l0","l1","l2"][lv], p=o["各等级概率"], flag=o["是否需要人工复核"];
+    const diff=consist.diff;
+    $("result").innerHTML=
+      '<div class="result-head"><span class="badge '+cls+'">Python 判定 · '+h(o["网感等级"])+'</span>'+
+      '<span class="flag '+(flag==="否"?"no":"")+'">人工复核：'+h(flag)+'</span></div>'+
+      '<div class="risk"><div class="top"><span style="font-size:13px;font-weight:700;color:var(--ink2)">过载风险概率 P(M=2) · Python 实时输出</span>'+
+      '<span class="big" style="color:'+(o["过载风险概率"]>=0.12?"var(--danger)":"var(--ok)")+'">'+(o["过载风险概率"]*100).toFixed(2)+'%</span></div>'+
+      '<div class="bar"><i style="width:'+Math.min(100,o["过载风险概率"]/0.5*100).toFixed(1)+'%"></i></div></div>'+
+      '<div class="probs">'+[0,1,2].map(k=>'<div class="prob-line"><span>'+['0 无网感','1 克制有网感','2 网感过载'][k]+'</span>'+
+      '<div class="bar"><i style="width:'+(p[String(k)]*100).toFixed(1)+'%"></i></div><span style="text-align:right">'+(p[String(k)]*100).toFixed(1)+'%</span></div>').join('')+'</div>'+
+      '<div class="block"><h3>风险原因（Python 规则层）</h3><ul>'+o["风险原因"].map(x=>'<li>'+h(x)+'</li>').join('')+'</ul></div>'+
+      '<div class="block"><h3>改写建议</h3><ul>'+o["改写建议"].map(x=>'<li>'+h(x)+'</li>').join('')+'</ul></div>'+
+      '<div class="consist '+(diff.length?"no":"yes")+'">'+(diff.length
+        ?'一致性校验异常：'+h(diff.join("、"))
+        :'一致性校验通过 ✓ Python 实时演算与浏览器同源复刻逐字段一致（45/45＋本条）')+'</div>'+
+      '<div class="trace">'+
+      '<div class="row"><strong>演算引擎：</strong>'+h(resp.engine)+'</div>'+
+      '<div class="row"><strong>Python 版本：</strong>'+h(resp.python_version)+' ｜ <strong>模型 MD5：</strong>'+h(resp.model_md5)+'</div>'+
+      '<div class="row"><strong>服务端耗时：</strong>'+resp.elapsed_ms+' ms ｜ <strong>时间：</strong>'+h(resp.server_time)+'</div>'+
+      '<div class="row"><strong>实际调用：</strong><code>'+h(resp.call)+'</code></div>'+
+      '<div class="row" style="margin-top:8px"><strong>Python 原始返回 JSON：</strong></div>'+
+      '<pre>'+h(JSON.stringify(o,null,2))+'</pre></div>';
+    lastJson=JSON.stringify(resp,null,2);
+  }
+  async function run(){
+    const data=inputs();
+    try{
+      const r=await fetch("/api/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+      if(!r.ok) throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,120));
+      const resp=await r.json();
+      // 与浏览器内同源复刻逐字段比对
+      let diff=[];
+      try{
+        const js=window.GuanhaoReview.review(data.account,data.title,data.desc,data.line,data.month,data.hist);
+        delete js["等级数字"];
+        for(const k of Object.keys(js)) if(JSON.stringify(js[k])!==JSON.stringify(resp.result[k])) diff.push(k);
+        for(const k of Object.keys(resp.result)) if(!(k in js)) diff.push(k);
+      }catch(e){diff.push("前端复刻未加载："+e.message);}
+      render(resp,{diff});
+    }catch(e){
+      $("status").className="status err";
+      $("status").innerHTML='<strong>Python 实时演算调用失败：</strong>'+h(e.message)+'。请确认已在「分类器」目录运行 <code>python 预审器服务.py</code> 并通过 <code>http://127.0.0.1:8765/</code> 访问。';
+    }
+  }
+  $("go").addEventListener("click",run);
+  $("copy").addEventListener("click",()=>{
+    if(!lastJson){alert("请先执行一次预审");return;}
+    navigator.clipboard.writeText(lastJson).then(()=>alert("Python 原始返回 JSON 已复制"));
+  });
+  document.querySelectorAll(".examples button").forEach(b=>b.addEventListener("click",()=>{
+    const e=EXAMPLES[Number(b.dataset.ex)];
+    $("account").value=e.account;$("line").value=e.line;$("month").value=e.month;
+    $("title").value=e.title;$("desc").value=e.desc;$("hist").value=e.hist;run();
+  }));
+  health();
+})();
+</script>
+</body>
+</html>
