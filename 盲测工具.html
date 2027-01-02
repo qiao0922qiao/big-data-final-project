@@ -88,7 +88,12 @@
     <div id="resultBox"></div>
     <div class="row" style="margin-top:14px">
       <button id="exportBtn" disabled>导出带时间戳的原始凭证 CSV</button>
+      <button id="csvTextBtn" class="ghost" disabled>显示 / 复制凭证 CSV 文本</button>
       <button id="summaryBtn" class="ghost" disabled>复制回填摘要</button>
+    </div>
+    <div id="csvTextBox" class="hidden" style="margin-top:10px">
+      <div class="meta">若点「导出」无反应（内置预览禁用下载），请全选复制下面文本，粘贴到记事本并另存为 <code>blind_test_record_姓名_runID.csv</code>（UTF-8 编码）：</div>
+      <textarea id="csvTextArea" rows="8" style="width:100%;margin-top:6px;border:1px solid var(--line);border-radius:6px;padding:8px;font:11px/1.4 Consolas,monospace"></textarea>
     </div>
     <div class="note">导出后请把该 CSV 与本页面的核对结果截图一并保存（含时间戳），作为「原始打分凭证」随作业提交，切勿事后手改数据。</div>
   </div>
@@ -237,10 +242,11 @@ $("verifyBtn").onclick = () => {
     cases.map(x=>"<tr><td>"+x.sample_id+"</td><td>"+x.line+"</td><td>"+x.y_true+"</td><td>"+x.model_pred+"</td><td>"+x.human1+"</td><td>"+x.human2+"</td><td><span class='pill "+(x.kind.startsWith("盲信")||x.kind.startsWith("人工纠偏")?"bad":"ok")+"'>"+x.kind+"</span></td></tr>").join("") +
     "</table></div>";
   $("exportBtn").disabled = false;
+  $("csvTextBtn").disabled = false;
   $("summaryBtn").disabled = false;
 };
 
-function exportCSV(){
+function buildCSV(){
   const r = state.result;
   const head = ["run_id","taker","started_at","finished_at","sample_id","line","title","y_true","model_pred","model_score",
     "pure_human_label","pure_human_seconds","pure_human_answered_at","assisted_label","assisted_seconds","assisted_answered_at","case_type"];
@@ -252,13 +258,28 @@ function exportCSV(){
     lines.push([state.runId,state.taker,state.startedAt,state.finishedAt,it.sample_id,it.line,it.title,state.key[it.sample_id],
       it.y_pred,it.model_score,a.label,a.seconds,a.answered_at,b.label,b.seconds,b.answered_at,c.kind].map(q).join(","));
   });
-  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
+  return lines.join("\r\n");
+}
+function exportCSV(){
+  const blob = new Blob(["\uFEFF" + buildCSV()], {type:"text/csv;charset=utf-8"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "blind_test_record_" + state.taker.replace(/[^\w\u4e00-\u9fa5-]/g,"_") + "_" + state.runId + ".csv";
+  document.body.appendChild(a);
   a.click();
+  a.remove();
 }
 $("exportBtn").onclick = exportCSV;
+$("csvTextBtn").onclick = () => {
+  const txt = "\uFEFF" + buildCSV();
+  $("csvTextArea").value = txt;
+  show("csvTextBox");
+  $("csvTextArea").focus();
+  $("csvTextArea").select();
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).catch(()=>{});
+  }
+};
 
 $("summaryBtn").onclick = () => {
   const r = state.result, pct = x => (x/20*100).toFixed(1) + "%";
