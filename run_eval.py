@@ -1,326 +1,462 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-跨平台「文案能不能爆」分类器 —— 一键复现评估脚本
-仅使用 Python 3 标准库，固定随机种子 42。
+「官号文案网感预审器」训练与评测脚本（v1.0）
+============================================
+定位（小组最初约定）：帮新媒体运营在发布前预判——这条标题能不能吸引人？
+会不会网感过载？放出后有没有被网友阴阳、反讽的风险？要不要先改？
 
-主评测：留一平台测试（Leave-One-Platform-Out，按平台分组，验证跨平台泛化）
-辅评测：各平台内按时间前 70% 开发 / 后 30% 测试的稳健性对照
-运行：python run_eval.py
+分析单元：1 条抖音官方账号公开视频（主表一行）
+主任务 T1（三分类）：网感等级 M ∈ {0 无网感, 1 克制有网感, 2 网感过载}
+副任务 T2（风险提示，二分类）：评论语用 O ∈ {直接批评, 阴阳反讽, 混合} → 负面/反讽风险
+（注：纯「阴阳反讽」仅 22 条，样本过少，单独建统计模型不可靠，只作辅助风险提示）
+
+X（预测时刻可得，零目标泄漏）：
+  G 标题/文案原文、H 内容简介、J 热梗/句式模板、D 账号条线、
+  I 标题字数（由 G 现算）、E 发布月份、账号此前历史点赞中位数
+  （严格只用早于当前条目 ≥7 天的同账号已发布作品，属「账号此前历史表现」）
+严禁入模：K 当前点赞数、L 当前转发数、N 评论指向、O 评论语用、P 评论摘录
+
+三档阶梯（同一锁死测试集）：
+  B0 最笨基线：多数类 / 简单规则（模板≠无即判过载）
+  B1 仅上下文基线：条线+字数分箱+月份+账号此前历史中位数分箱
+  B2 上下文+文本：B1 + 标题/简介字符2-3gram + 热梗模板
+指标：3×3 混淆矩阵、每类 Precision/Recall/F1、Macro-F1、过载类 AUC/PR-AUC、
+      5 折按账号 GroupKFold 均值±标准差；阈值仅在开发集选定。
+
+纯 Python 标准库 + openpyxl，只读主工作簿，随机种子 42，一条命令复现。
+用法：python train_classifier.py
 """
-import csv, json, math, os, random, statistics, collections
-from datetime import datetime
+import csv
+import json
+import math
+import os
+import random
+import statistics
+import time
+from collections import Counter, defaultdict
+
+import openpyxl
+
+T0 = time.time()
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = os.path.join(HERE, "progress.log")
+open(LOG, "w", encoding="utf-8").close()
+def tick(msg):
+    line = "[%5.1fs] %s" % (time.time() - T0, msg)
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    print(line, flush=True)
 
 SEED = 42
-HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data", "merged_clean.csv")
-OUT = os.path.join(HERE, "results")
-RECALL_TARGET = 0.70
-PLATFORMS = ("bilibili", "netease", "weibo")
+random.seed(SEED)
+ROOT = os.path.dirname(HERE)
+XLSX = next((p for p in (
+    os.path.join(ROOT, "data", "qiao0922qiao", "抖音官号网感样本采集工作簿-900条.xlsx"),
+    os.path.join(ROOT, "抖音官号网感样本采集工作簿-900条.xlsx"),
+    os.path.join(ROOT, "..", "抖音官号网感样本采集工作簿-900条.xlsx"),
+) if os.path.exists(p)), os.path.join(ROOT, "抖音官号网感样本采集工作簿-900条.xlsx"))
 
+# ==================== 1. 读取 ====================
+tick("start")
+wb = openpyxl.load_workbook(XLSX, read_only=True, data_only=True)
+ws = wb["样本采集表"]
+DATA = []
+for row in ws.iter_rows(min_row=2, values_only=True):
+    sid = row[0]
+    if not sid:
+        continue
+    v = row[4]
+    like, share = row[10], row[11]
+    DATA.append({
+        "sid": str(sid),
+        "collector": str(row[1] or ""),
+        "account": str(row[2] or "").strip(),
+        "line": str(row[3] or "").strip(),
+        "date": v.date() if hasattr(v, "date") else None,
+        "url": str(row[5] or ""),
+        "title": str(row[6] or "").strip(),
+        "desc": str(row[7] or "").strip(),
+        "tpl": str(row[9] or "").strip(),
+        "like": like if isinstance(like, (int, float)) else None,
+        "share": share if isinstance(share, (int, float)) else None,
+        "wangan": row[12],
+        "tone": str(row[14] or "").strip(),
+        "quote": str(row[15] or "").strip(),
+    })
+wb.close()
+for d in DATA:
+    d["y"] = d["wangan"] if d["wangan"] in (0, 1, 2) else None
+    d["y_over"] = 1 if d["wangan"] == 2 else 0
+    d["y_neg"] = 1 if d["tone"] in ("直接批评", "阴阳反讽", "混合") else 0
+    d["len"] = len(d["title"])
+DATA = [d for d in DATA if d["y"] is not None]
+tick("读取完成 %d 行" % len(DATA))
 
-class ContextVectorizer:
-    """发布前可得的上下文与形式特征，词表/参数只在训练集拟合。"""
-    def fit(self, train):
-        self.channels = [k for k, _ in collections.Counter(r["channel"] for r in train).most_common(15)]
-        self.hours = ["h%d" % i for i in range(6)]
-        self.days = ["d%d" % i for i in range(7)]
-        ln = [float(r["title_len"]) for r in train]
-        self.len_mu, self.len_sd = statistics.mean(ln), (statistics.pstdev(ln) or 1.0)
+# ==================== 2. 账号此前历史中位数（滞后7天） ====================
+by_acc = defaultdict(list)
+for d in DATA:
+    if d["like"] is not None and d["date"]:
+        by_acc[d["account"]].append((d["date"], d["like"]))
+for acc in by_acc:
+    by_acc[acc].sort()
+for d in DATA:
+    if not d["date"]:
+        d["hist_med"] = None
+        continue
+    cutoff = d["date"].fromordinal(d["date"].toordinal() - 7)
+    prev = [v for dt, v in by_acc[d["account"]] if dt < cutoff]
+    d["hist_med"] = float(statistics.median(prev)) if len(prev) >= 3 else None
+vh = [d["hist_med"] for d in DATA if d["hist_med"] is not None]
+GLOBAL_HIST_MED = statistics.median(vh) if vh else 0.0
+tick("历史中位数完成，可用 %d 条" % len(vh))
+
+# ==================== 3. 特征（纯 X） ====================
+def char_ngrams(text, ns, cap=60):
+    s = "".join(ch for ch in str(text)[:cap] if not ch.isspace())
+    return ["%d:%s" % (n, s[i:i + n]) for n in ns for i in range(len(s) - n + 1)]
+
+def len_bin(n):
+    return "XS" if n <= 10 else "S" if n <= 20 else "M" if n <= 35 else "L" if n <= 60 else "XL"
+
+def hist_bin(v, cuts):
+    if v is None: return "NA"
+    for i, c in enumerate(cuts):
+        if v <= c: return "H%d" % i
+    return "H%d" % len(cuts)
+
+def context_tokens(d, cuts):
+    return ["LINE=" + (d["line"] or "未知"), "LEN=" + len_bin(d["len"]),
+            "MON=%02d" % (d["date"].month if d["date"] else 0),
+            "HBIN=" + hist_bin(d["hist_med"], cuts)]
+
+for d in DATA:
+    ts = char_ngrams(d["title"], (2, 3))
+    ts += ["D:" + x for x in char_ngrams(d["desc"], (2,), cap=40)]
+    if d["tpl"] and d["tpl"] != "无":
+        ts.append("TPL=" + d["tpl"])
+    d["_txt"] = ts
+
+def fit_cuts(train):
+    vals = sorted(d["hist_med"] for d in train if d["hist_med"] is not None)
+    return [vals[int(len(vals) * q)] for q in (0.33, 0.66)] if vals else []
+
+def build_vecs(train, test, level):
+    """IDF 与词表只在 train 拟合；df>=2 控制维度。"""
+    cuts = fit_cuts(train)
+    def toks(d):
+        return (context_tokens(d, cuts) + d["_txt"]) if level == "B2" else context_tokens(d, cuts)
+    N = len(train)
+    df = Counter()
+    tr_toks = [toks(d) for d in train]
+    for ts in tr_toks:
+        df.update(set(ts))
+    keep = {k for k, c in df.items() if c >= 2}
+    idf = {k: math.log((1.0 + N) / (1.0 + df[k])) + 1.0 for k in keep}
+    unk = math.log(1.0 + N) + 1.0
+    def vec(ts):
+        v = defaultdict(float)
+        w = 0.8 if level == "B2" else 1.0
+        for x in ts:
+            if x in keep:
+                v[x] += w * idf[x]
+        norm = math.sqrt(sum(a * a for a in v.values())) or 1.0
+        return {k: a / norm for k, a in v.items()}
+    return [vec(ts) for ts in tr_toks], [vec(toks(d)) for d in test], cuts, len(keep)
+tick("特征预计算完成")
+
+# ==================== 4. 模型：三分类多项式朴素贝叶斯 ====================
+class MNB3:
+    def __init__(self, alpha=0.35):
+        self.alpha = alpha
+    def fit(self, X, y, V):
+        n = len(y); cnt = Counter(y)
+        self.cls = sorted(cnt)
+        self.lp = {c: math.log((cnt[c] + 1) / (n + len(self.cls))) for c in self.cls}
+        self.w = {c: defaultdict(float) for c in self.cls}
+        self.tot = {c: 0.0 for c in self.cls}
+        for xv, yv in zip(X, y):
+            for k, v in xv.items():
+                self.w[yv][k] += v
+                self.tot[yv] += v
+        self.V = V or 1
         return self
+    def proba(self, xv):
+        s = {}
+        for c in self.cls:
+            den = self.tot[c] + self.alpha * self.V
+            s[c] = self.lp[c] + sum(v * math.log((self.w[c].get(k, 0.0) + self.alpha) / den)
+                                   for k, v in xv.items())
+        mx = max(s.values())
+        e = {c: math.exp(s[c] - mx) for c in self.cls}
+        z = sum(e.values())
+        return {c: e[c] / z for c in self.cls}
 
-    def transform(self, rows):
-        out = []
-        for r in rows:
-            v = [(float(r["title_len"]) - self.len_mu) / self.len_sd]
-            v += [float(r[k]) for k in ("has_digit", "has_question", "has_exclaim", "has_quote")]
-            v += [1.0 if r["hour_bucket"] == h else 0.0 for h in self.hours]
-            v += [1.0 if r["weekday"] == d else 0.0 for d in self.days]
-            v += [1.0 if r["channel"] == c else 0.0 for c in self.channels]
-            v += [1.0 if r["platform"] == p else 0.0 for p in PLATFORMS]
-            out.append(v)
-        return out
+# ==================== 5. 指标 ====================
+CLASSES = (0, 1, 2)
+def confusion(y, pred):
+    cm = {a: {b: 0 for b in CLASSES} for a in CLASSES}
+    for a, b in zip(y, pred):
+        cm[a][b] += 1
+    return cm
 
+def class_prf(tp, fp, fn):
+    p = tp / (tp + fp) if tp + fp else 0.0
+    r = tp / (tp + fn) if tp + fn else 0.0
+    return p, r, (2 * p * r / (p + r) if p + r else 0.0)
 
-class CharTfidfVectorizer:
-    """标题字符 1-2 gram TF-IDF，词表与 IDF 只在训练集拟合。"""
-    def __init__(self, min_df=3, max_features=300):
-        self.min_df, self.max_features = min_df, max_features
+def metrics3(y, probs, th_over=0.5):
+    """三分类 argmax；但把「过载」概率≥th_over 时强制判 2（业务预警阈值）。"""
+    pred = []
+    for p in probs:
+        c = max(p, key=lambda k: p[k])
+        if p[2] >= th_over:
+            c = 2
+        pred.append(c)
+    cm = confusion(y, pred)
+    per = {}
+    for c in CLASSES:
+        tp = cm[c][c]
+        fp = sum(cm[a][c] for a in CLASSES if a != c)
+        fn = sum(cm[c][b] for b in CLASSES if b != c)
+        p, r, f1 = class_prf(tp, fp, fn)
+        per[str(c)] = {"precision": round(p, 4), "recall": round(r, 4), "f1": round(f1, 4),
+                       "TP": tp, "FP": fp, "FN": fn}
+    return {"confusion_matrix": {str(a): {str(b): cm[a][b] for b in CLASSES} for a in CLASSES},
+            "per_class": per,
+            "macro_f1": round(statistics.mean(per[str(c)]["f1"] for c in CLASSES), 4),
+            "accuracy": round(sum(1 for a, b in zip(y, pred) if a == b) / len(y), 4),
+            "majority_accuracy": round(max(Counter(y).values()) / len(y), 4),
+            "pred": pred}
 
-    @staticmethod
-    def grams(text):
-        t = "".join(ch for ch in text if not ch.isspace())
-        return [t[i:i + 1] for i in range(len(t))] + [t[i:i + 2] for i in range(len(t) - 1)]
+def auc_binary(y, s):
+    pairs = sorted(zip(s, y)); pos = sum(y); neg = len(y) - pos
+    if pos == 0 or neg == 0: return 0.5
+    rs = 0.0; i = 0
+    while i < len(pairs):
+        j = i
+        while j < len(pairs) and pairs[j][0] == pairs[i][0]: j += 1
+        rs += (i + j + 1) / 2.0 * sum(v for _, v in pairs[i:j])
+        i = j
+    return (rs - pos * (pos + 1) / 2.0) / (pos * neg)
 
-    def fit(self, train):
-        df = collections.Counter()
-        for r in train:
-            df.update(set(self.grams(r["title"])))
-        keep = sorted([g for g, c in df.items() if c >= self.min_df], key=lambda g: (-df[g], g))
-        self.vocab = {g: i for i, g in enumerate(keep[:self.max_features])}
-        n = len(train)
-        self.idf = {g: math.log((1 + n) / (1 + df[g])) + 1.0 for g in self.vocab}
-        return self
+def pr_auc_binary(y, s):
+    order = sorted(range(len(y)), key=lambda i: -s[i])
+    tp = fp = 0; P = sum(y); area = 0.0; prev = 0.0
+    for i in order:
+        if y[i]: tp += 1
+        else: fp += 1
+        rec = tp / P if P else 0.0
+        area += (rec - prev) * (tp / (tp + fp))
+        prev = rec
+    return area
 
-    def transform(self, rows):
-        out = []
-        for r in rows:
-            tf = collections.Counter(g for g in self.grams(r["title"]) if g in self.vocab)
-            vec = [0.0] * len(self.vocab)
-            for g, c in tf.items():
-                vec[self.vocab[g]] = (1.0 + math.log(c)) * self.idf[g]
-            norm = math.sqrt(sum(x * x for x in vec)) or 1.0
-            out.append([x / norm for x in vec])
-        return out
+# ==================== 6. 切分：按日期分组，前70%开发 / 后30%锁死测试 ====================
+date_cnt = Counter(d["date"] for d in DATA if d["date"])
+cum = 0; split_date = None
+for dt in sorted(date_cnt):
+    cum += date_cnt[dt]
+    if cum >= int(len(DATA) * 0.70):
+        split_date = dt; break
+DEV = [d for d in DATA if d["date"] and d["date"] <= split_date] + [d for d in DATA if not d["date"]]
+TEST = [d for d in DATA if d["date"] and d["date"] > split_date]
+y_dev = [d["y"] for d in DEV]; y_test = [d["y"] for d in TEST]
 
+def group_folds(data, k=5):
+    groups = defaultdict(list)
+    for d in data: groups[d["account"]].append(d)
+    keys = sorted(groups, key=lambda a: -len(groups[a]))
+    folds = [[] for _ in range(k)]
+    rng = random.Random(SEED)
+    for a in keys:
+        f = min(range(k), key=lambda i: (len(folds[i]), rng.random()))
+        folds[f].extend(groups[a])
+    return folds
+folds_dev = group_folds(DEV, 5)
+tick("切分完成 开发%d / 锁死测试%d 分界%s" % (len(DEV), len(TEST), split_date))
 
-class LogisticRegression:
-    def __init__(self, lr=0.5, epochs=100, l2=0.01):
-        self.lr, self.epochs, self.l2 = lr, epochs, l2
+# ==================== 7. 开发集 OOF 选过载预警阈值（保 Recall>=0.70） ====================
+def oof(level):
+    out = [None] * len(DEV)
+    idx = {id(d): i for i, d in enumerate(DEV)}
+    for f in range(5):
+        te = folds_dev[f]
+        tr = [d for j, fj in enumerate(folds_dev) if j != f for d in fj]
+        Xtr, Xte, _, V = build_vecs(tr, te, level)
+        m = MNB3().fit(Xtr, [d["y"] for d in tr], V)
+        for d, xv in zip(te, Xte):
+            out[idx[id(d)]] = m.proba(xv)
+    return out
 
-    def fit(self, X, y):
-        n, d = len(X), len(X[0])
-        self.w, self.b = [0.0] * d, 0.0
-        for _ in range(self.epochs):
-            gw, gb = [0.0] * d, 0.0
-            for xi, yi in zip(X, y):
-                z = self.b + sum(w * v for w, v in zip(self.w, xi))
-                p = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
-                e = p - yi
-                gb += e
-                for j, v in enumerate(xi):
-                    gw[j] += e * v
-            for j in range(d):
-                self.w[j] -= self.lr * (gw[j] / n + self.l2 * self.w[j])
-            self.b -= self.lr * (gb / n)
-        return self
+p_dev_b2 = oof("B2")
+tick("开发集 5折 OOF 完成")
+cands = [i / 100.0 for i in range(5, 96)]
+def over_metrics(y, ps, th):
+    s = [p[2] for p in ps]
+    pred = [2 if v >= th else (max(p, key=lambda k: p[k])) for v, p in zip(s, ps)]
+    tp = sum(1 for a, b in zip(y, pred) if a == 2 and b == 2)
+    fp = sum(1 for a, b in zip(y, pred) if a != 2 and b == 2)
+    fn = sum(1 for a, b in zip(y, pred) if a == 2 and b != 2)
+    p, r, f1 = class_prf(tp, fp, fn)
+    return p, r, f1
+ok = [(th, over_metrics(y_dev, p_dev_b2, th)) for th in cands if over_metrics(y_dev, p_dev_b2, th)[1] >= 0.70]
+TH_OVER = max(ok, key=lambda x: x[1][2])[0] if ok else max(
+    [(th, over_metrics(y_dev, p_dev_b2, th)) for th in cands], key=lambda x: x[1][2])[0]
+tick("过载预警阈值=%.2f（开发集 Recall≥0.70）" % TH_OVER)
 
-    def predict_proba(self, X):
-        return [1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, self.b + sum(w * v for w, v in zip(self.w, xi)))))) for xi in X]
+# ==================== 8. 锁死测试集：三档阶梯一次性评估 ====================
+def rule_proba(d):
+    return {0: 0.8, 1: 0.1, 2: 0.1} if not (d["tpl"] and d["tpl"] != "无") else {0: 0.1, 1: 0.1, 2: 0.8}
 
+Xtr_b1, Xte_b1, _, V1 = build_vecs(DEV, TEST, "B1")
+m_b1 = MNB3().fit(Xtr_b1, y_dev, V1)
+p_b1 = [m_b1.proba(x) for x in Xte_b1]
+Xtr_b2, Xte_b2, _, V2 = build_vecs(DEV, TEST, "B2")
+m_b2 = MNB3().fit(Xtr_b2, y_dev, V2)
+p_b2 = [m_b2.proba(x) for x in Xte_b2]
+p_maj = [{0: 0.01, 1: 0.98, 2: 0.01} for _ in TEST]
+p_rule = [rule_proba(d) for d in TEST]
 
-def metrics(y_true, y_pred, threshold=0.5):
-    tp = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 1)
-    fp = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 1)
-    fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 0)
-    tn = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 0)
-    prec = tp / (tp + fp) if (tp + fp) else 0.0
-    rec = tp / (tp + fn) if (tp + fn) else 0.0
-    p0 = tn / (tn + fn) if (tn + fn) else 0.0
-    r0 = tn / (tn + fp) if (tn + fp) else 0.0
-    f0 = 2 * p0 * r0 / (p0 + r0) if (p0 + r0) else 0.0
-    f1 = 2 * prec * rec / (prec + rec) if (prec + rec) else 0.0
-    return {"TP": tp, "FP": fp, "FN": fn, "TN": tn,
-            "precision": round(prec, 4), "recall": round(rec, 4),
-            "macro_f1": round((f0 + f1) / 2, 4),
-            "positive_hit": "%d/%d" % (tp, tp + fn), "threshold": round(threshold, 3)}
+LADDER = [
+    ("B0_多数类", p_maj, 0.5, "全部判 1（克制有网感，全表多数类 51.8%）"),
+    ("B0_简单规则", p_rule, 0.5, "热梗/句式模板≠无 即判网感过载"),
+    ("B1_仅上下文", p_b1, TH_OVER, "条线+字数分箱+月份+账号此前历史中位数分箱"),
+    ("B2_上下文+文本", p_b2, TH_OVER, "B1 + 标题/简介字符2-3gram + 热梗模板（预审器主方案）"),
+]
+ladder_out = {}
+for name, ps, th, desc in LADDER:
+    m = metrics3(y_test, ps, th)
+    m["auc_over"] = round(auc_binary([d["y_over"] for d in TEST], [p[2] for p in ps]), 4)
+    m["pr_auc_over"] = round(pr_auc_binary([d["y_over"] for d in TEST], [p[2] for p in ps]), 4)
+    m["threshold_over"] = th
+    m["description"] = desc
+    ladder_out[name] = m
+tick("三档阶梯评估完成")
 
+# 稳定性：开发集 5 折 GroupKFold（B2，固定 TH_OVER）
+stab = []
+for f in range(5):
+    te = folds_dev[f]
+    tr = [d for j, fj in enumerate(folds_dev) if j != f for d in fj]
+    Xtr, Xte, _, V = build_vecs(tr, te, "B2")
+    m = MNB3().fit(Xtr, [d["y"] for d in tr], V)
+    stab.append(metrics3([d["y"] for d in te], [m.proba(x) for x in Xte], TH_OVER))
+def mean_std(key):
+    v = [x[key] for x in stab]
+    return {"mean": round(statistics.mean(v), 4), "std": round(statistics.pstdev(v), 4)}
+stability = {"macro_f1": mean_std("macro_f1"), "accuracy": mean_std("accuracy"),
+             "over_f1": {"mean": round(statistics.mean(x["per_class"]["2"]["f1"] for x in stab), 4),
+                         "std": round(statistics.pstdev(x["per_class"]["2"]["f1"] for x in stab), 4)}}
+tick("5折稳定性完成")
 
-def choose_threshold(y_true, probs):
-    cands = [i / 20.0 for i in range(5, 19)]
-    ms = [metrics(y_true, [1 if p >= t else 0 for p in probs], t) for t in cands]
-    ok = [m for m in ms if m["recall"] >= RECALL_TARGET]
-    return (max(ok, key=lambda m: (m["precision"], m["macro_f1"])) if ok
-            else max(ms, key=lambda m: m["macro_f1"]))["threshold"]
+# ==================== 9. 分组算法审计（锁死测试集，B2 过载类） ====================
+pred_b2 = ladder_out["B2_上下文+文本"]["pred"]
+def audit_by(fn):
+    g = defaultdict(lambda: ([], [], []))
+    for d, y, pr in zip(TEST, y_test, pred_b2):
+        ys, ps, _ = g[fn(d)]
+        ys.append(y); ps.append(pr)
+    out = {}
+    for k, (ys, ps, _) in sorted(g.items()):
+        m = metrics3(ys, p_b2[:0] or [{0: 0, 1: 0, 2: 1} if p == 2 else {0: 1, 1: 0, 2: 0} for p in ps], 0.5)
+        neg = sum(1 for a in ys if a != 2); pos = sum(1 for a in ys if a == 2)
+        fp = m["per_class"]["2"]["FP"]; fn_ = m["per_class"]["2"]["FN"]
+        out[k] = {"n": len(ys), "过载正例": pos,
+                  "误报率FPR": round(fp / neg, 4) if neg else None,
+                  "漏报率FNR": round(fn_ / pos, 4) if pos else None,
+                  "过载Precision": m["per_class"]["2"]["precision"],
+                  "过载Recall": m["per_class"]["2"]["recall"],
+                  "三分类MacroF1": m["macro_f1"]}
+    return out
+audit = {"账号条线": audit_by(lambda d: "文旅" if d["line"] == "文旅" else "非文旅"),
+         "账号体量_此前历史中位数": audit_by(lambda d: "高体量" if (d["hist_med"] or 0) >= GLOBAL_HIST_MED else "低体量/无历史"),
+         "表达风格": audit_by(lambda d: "有热梗模板" if (d["tpl"] and d["tpl"] != "无") else "无模板")}
 
+# ==================== 10. 副任务 T2：负面/反讽评论风险（二分类 MNB） ====================
+y_neg_dev = [d["y_neg"] for d in DEV]; y_neg_test = [d["y_neg"] for d in TEST]
+Xn_tr, Xn_te, _, Vn = build_vecs(DEV, TEST, "B2")
+mn = MNB3().fit(Xn_tr, y_neg_dev, Vn)
+p_neg = [mn.proba(x)[1] for x in Xn_te]
+def bin_metrics(y, s, th):
+    pred = [1 if v >= th else 0 for v in s]
+    tp = sum(1 for a, b in zip(y, pred) if a == 1 and b == 1)
+    fp = sum(1 for a, b in zip(y, pred) if a == 0 and b == 1)
+    fn = sum(1 for a, b in zip(y, pred) if a == 1 and b == 0)
+    tn = sum(1 for a, b in zip(y, pred) if a == 0 and b == 0)
+    p1, r1, f1 = class_prf(tp, fp, fn); p0, r0, f0 = class_prf(tn, fn, fp)
+    return {"TP": tp, "FP": fp, "FN": fn, "TN": tn, "precision": round(p1, 4),
+            "recall": round(r1, 4), "macro_f1": round((f1 + f0) / 2, 4),
+            "auc": round(auc_binary(y, s), 4), "threshold": th}
+t2 = {"y_definition": "评论语用 ∈ {直接批评, 阴阳反讽, 混合}",
+      "pos_total": sum(y_neg_test), "n_test": len(y_neg_test),
+      "test_0.5": bin_metrics(y_neg_test, p_neg, 0.5),
+      "note": "纯阴阳反讽仅22条，不单独建统计模型；本任务是负面/反讽合并风险提示"}
+tick("副任务 T2 完成")
 
-def fit_predict(kind, train, predict_rows):
-    ctx = ContextVectorizer().fit(train)
-    Xtr, Xte = ctx.transform(train), ctx.transform(predict_rows)
-    if kind == "context":
-        clf = LogisticRegression().fit(Xtr, [r["y"] for r in train])
-        return clf.predict_proba(Xte)
-    tf = CharTfidfVectorizer().fit(train)
-    Xtr = [a + b for a, b in zip(Xtr, tf.transform(train))]
-    Xte = [a + b for a, b in zip(Xte, tf.transform(predict_rows))]
-    clf = LogisticRegression().fit(Xtr, [r["y"] for r in train])
-    return clf.predict_proba(Xte)
-
-
-def cv_macro_f1(kind, train):
-    """训练平台内按 group_key 分组 3 折，报 Macro-F1 均值 ± 标准差。"""
-    groups = sorted(set(r["group_key"] for r in train))
-    random.Random(SEED).shuffle(groups)
-    scores = []
-    for k in range(3):
-        held = set(groups[k::3])
-        tr = [r for r in train if r["group_key"] not in held]
-        va = [r for r in train if r["group_key"] in held]
-        if not va or len(set(r["y"] for r in tr)) < 2:
-            continue
-        p = fit_predict(kind, tr, va)
-        scores.append(metrics([r["y"] for r in va], [1 if x >= 0.5 else 0 for x in p])["macro_f1"])
-    return (round(statistics.mean(scores), 4), round(statistics.pstdev(scores), 4)) if scores else (0.0, 0.0)
-
-
-def load_valid():
-    with open(DATA, "r", encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
-    for r in rows:
-        r["y"] = int(r["y"])
-        r["title_len"] = int(r["title_len"])
-        for k in ("has_digit", "has_question", "has_exclaim", "has_quote"):
-            r[k] = int(r[k])
-    return [r for r in rows if r["window_ok"] == "1"]
-
-
-def eval_lopo(rows):
-    """留一平台测试：每折在另外两平台内调阈值，对陌生平台只评一次。"""
-    preds = {"baseline_majority": [], "context_only": [], "context_plus_text": []}
-    probs_all, trues_all, metas = [], [], []
-    thresholds, cvs = {}, {}
-    for held in PLATFORMS:
-        train = [r for r in rows if r["platform"] != held]
-        test = [r for r in rows if r["platform"] == held]
-        tr_sorted = sorted(train, key=lambda r: r["publish_time"])
-        cut = int(len(tr_sorted) * 0.8)
-        dev = tr_sorted[cut:]
-        fit = tr_sorted[:cut]
-        maj = 1 if sum(r["y"] for r in fit) > len(fit) / 2 else 0
-        p_dev_ctx, p_test_ctx = fit_predict("context", fit, dev), fit_predict("context", fit, test)
-        p_dev_txt, p_test_txt = fit_predict("context_text", fit, dev), fit_predict("context_text", fit, test)
-        t_ctx = choose_threshold([r["y"] for r in dev], p_dev_ctx)
-        t_txt = choose_threshold([r["y"] for r in dev], p_dev_txt)
-        thresholds[held] = {"context": t_ctx, "context_text": t_txt}
-        cvs[held] = {"context": cv_macro_f1("context", train), "context_text": cv_macro_f1("context_text", train)}
-        preds["baseline_majority"] += [maj] * len(test)
-        preds["context_only"] += [1 if p >= t_ctx else 0 for p in p_test_ctx]
-        preds["context_plus_text"] += [1 if p >= t_txt else 0 for p in p_test_txt]
-        probs_all += p_test_txt
-        trues_all += [r["y"] for r in test]
-        metas += test
-    y_true = trues_all
-    res = {
-        "baseline_majority": metrics(y_true, preds["baseline_majority"]),
-        "context_only": metrics(y_true, preds["context_only"]),
-        "context_plus_text": metrics(y_true, preds["context_plus_text"],
-                                     threshold=sum(thresholds[p]["context_text"] for p in PLATFORMS) / 3),
-    }
-    res["thresholds_by_held_platform"] = thresholds
-    res["cv_by_held_platform"] = {p: {"context_only": "%0.4f ± %0.4f" % cvs[p]["context"],
-                                      "context_plus_text": "%0.4f ± %0.4f" % cvs[p]["context_text"]} for p in PLATFORMS}
-    return res, y_true, preds["context_plus_text"], probs_all, metas
-
-
-def eval_time_split(rows):
-    """辅评测：各平台内部按时间前 70% 开发、后 30% 测试，检验同平台跨时段稳定性。"""
-    dev, test = [], []
-    for p in PLATFORMS:
-        sub = sorted([r for r in rows if r["platform"] == p], key=lambda r: r["publish_time"])
-        cut = int(len(sub) * 0.70)
-        dev += sub[:cut]
-        test += sub[cut:]
-    fit = dev[:int(len(dev) * 0.8)]
-    tune = dev[int(len(dev) * 0.8):]
-    maj = 1 if sum(r["y"] for r in fit) > len(fit) / 2 else 0
-    p_dev_ctx, p_test_ctx = fit_predict("context", fit, tune), fit_predict("context", fit, test)
-    p_dev_txt, p_test_txt = fit_predict("context_text", fit, tune), fit_predict("context_text", fit, test)
-    t_ctx, t_txt = choose_threshold([r["y"] for r in tune], p_dev_ctx), choose_threshold([r["y"] for r in tune], p_dev_txt)
-    y = [r["y"] for r in test]
-    return {
-        "dev": len(dev), "test": len(test),
-        "baseline_majority": metrics(y, [maj] * len(y)),
-        "context_only": metrics(y, [1 if p >= t_ctx else 0 for p in p_test_ctx], t_ctx),
-        "context_plus_text": metrics(y, [1 if p >= t_txt else 0 for p in p_test_txt], t_txt),
-    }
-
-
-def write_csv(path, fields, rows):
+# ==================== 11. 错例清单 & 20条盲测表 ====================
+def dump_csv(path, header, rows):
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        w.writerows(rows)
+        w = csv.writer(f); w.writerow(header); w.writerows(rows)
 
+fp_rows, fn_rows = [], []
+for d, y, pr, p in zip(TEST, y_test, pred_b2, p_b2):
+    base = [d["sid"], d["collector"], d["account"], d["line"], str(d["date"]),
+            d["title"], d["desc"], d["tpl"], d["wangan"], d["tone"],
+            round(p[2], 4), pr, d["url"]]
+    if pr == 2 and y != 2: fp_rows.append(["误报FP"] + base)
+    elif pr != 2 and y == 2: fn_rows.append(["漏报FN"] + base)
+err_hdr = ["错例类型", "样本ID", "采集人", "账号", "条线", "发布日期", "标题/文案原文",
+           "内容简介", "热梗模板", "真值_网感等级", "评论语用", "过载概率", "模型预测等级", "视频链接"]
+rng = random.Random(SEED)
+fp_pick = rng.sample(fp_rows, min(20, len(fp_rows)))
+fn_pick = rng.sample(fn_rows, min(20, len(fn_rows)))
+dump_csv(os.path.join(HERE, "典型错例清单_前20误报+20漏报.csv"), err_hdr, fp_pick + fn_pick)
 
-def main():
-    os.makedirs(OUT, exist_ok=True)
-    rows = load_valid()
-    res, y_true, y_pred, probs, metas = eval_lopo(rows)
-    res["time_split_check"] = eval_time_split(rows)
-    res["data"] = {
-        "raw_total": 900, "valid_total": len(rows), "pos_total": sum(r["y"] for r in rows),
-        "seed": SEED, "label_ratio": 1.5, "min_age_days": 1.0,
-    }
+blind_idx = sorted(rng.sample(range(len(TEST)), min(20, len(TEST))))
+blind_rows = []
+for i, pos in enumerate(blind_idx, 1):
+    d = TEST[pos]; p = p_b2[pos]
+    blind_rows.append([i, d["sid"], d["line"], d["title"], d["desc"], d["tpl"],
+                       "", "", round(p[2], 4), max(p, key=lambda k: p[k]), "", "", "", ""])
+blind_hdr = ["序号", "样本ID", "账号条线", "标题/文案原文", "内容简介", "热梗模板",
+             "纯人工判定(0/1/2)", "纯人工耗时(秒)", "模型过载概率(先看前勿看)", "模型建议等级",
+             "看建议后重判(0/1/2)", "重判耗时(秒)", "是否纠偏(是/否)", "判断理由/错因备注"]
+dump_csv(os.path.join(HERE, "盲测记录表_20条_待真人填写.csv"), blind_hdr, blind_rows)
+tick("错例与盲测表导出完成")
 
-    # 分组审计（按平台）
-    groups = collections.defaultdict(list)
-    for r, yt, yp in zip(metas, y_true, y_pred):
-        groups[r["platform"]].append((yt, yp))
-    audit = []
-    for p in PLATFORMS:
-        g = groups[p]
-        m = metrics([x[0] for x in g], [x[1] for x in g])
-        fp_rate = m["FP"] / (m["FP"] + m["TN"]) if (m["FP"] + m["TN"]) else 0.0
-        fn_rate = m["FN"] / (m["FN"] + m["TP"]) if (m["FN"] + m["TP"]) else 0.0
-        audit.append({"platform": p, "n": len(g), "fp_rate": round(fp_rate, 4), "fn_rate": round(fn_rate, 4),
-                      "macro_f1": m["macro_f1"], "TP": m["TP"], "FP": m["FP"], "FN": m["FN"], "TN": m["TN"]})
-    res["audit_by_platform"] = audit
+# ==================== 12. 结果输出 ====================
+result = {
+    "meta": {"seed": SEED, "split_date": str(split_date), "n_dev": len(DEV), "n_test": len(TEST),
+             "n_total": len(DATA), "vocab_B1": V1, "vocab_B2": V2,
+             "threshold_over": TH_OVER, "global_hist_median": round(GLOBAL_HIST_MED, 1),
+             "n_with_hist_median": len(vh)},
+    "data": {"M_distribution": dict(Counter(d["wangan"] for d in DATA)),
+             "O_distribution": dict(Counter(d["tone"] for d in DATA)),
+             "test_M_distribution": dict(Counter(d["y"] for d in TEST))},
+    "ladder_test": ladder_out,
+    "stability_5fold_dev": stability,
+    "audit_test": audit,
+    "T2_negative_risk": t2,
+    "errors": {"FP_total": len(fp_rows), "FN_total": len(fn_rows),
+               "exported_FP": len(fp_pick), "exported_FN": len(fn_pick)},
+    "blind_test": {"n": len(blind_idx), "ids": [TEST[i]["sid"] for i in blind_idx],
+                   "status": "待真人填写，未代填"},
+}
+with open(os.path.join(HERE, "评估结果.json"), "w", encoding="utf-8") as f:
+    json.dump(result, f, ensure_ascii=False, indent=2)
 
-    # 错例清单（≥20 条）
-    errs = [{"sample_id": r["sample_id"], "platform": r["platform"], "channel": r["channel"],
-             "title": r["title"], "ratio": r["ratio"], "y_true": yt, "y_pred": yp,
-             "error_type": "漏报(FN)" if yt == 1 else "误报(FP)", "model_score": round(sc, 4),
-             "cause_category": "待人工归类", "note": ""}
-            for r, yt, yp, sc in zip(metas, y_true, y_pred, probs) if yt != yp]
-    write_csv(os.path.join(OUT, "error_cases.csv"),
-              ["sample_id", "platform", "channel", "title", "ratio", "y_true", "y_pred",
-               "error_type", "model_score", "cause_category", "note"], errs)
+# 保存模型参数供预审器脚本直接调用（零重训）
+model_dump = {"cls": m_b2.cls, "lp": m_b2.lp, "w": {str(c): dict(m_b2.w[c]) for c in m_b2.cls},
+              "tot": m_b2.tot, "V": m_b2.V, "cuts": fit_cuts(DEV), "alpha": m_b2.alpha,
+              "th_over": TH_OVER, "global_hist_median": GLOBAL_HIST_MED}
+with open(os.path.join(HERE, "model_b2.json"), "w", encoding="utf-8") as f:
+    json.dump(model_dump, f, ensure_ascii=False)
 
-    # 20 条分层匿名盲测表（每平台约 6-7 条）
-    blind = []
-    for p in PLATFORMS:
-        pool = [(r, yt, yp, sc) for r, yt, yp, sc in zip(metas, y_true, y_pred, probs) if r["platform"] == p]
-        k = 7 if p == "bilibili" else (6 if p == "netease" else 7)
-        blind += random.Random(SEED + len(p)).sample(pool, min(k, len(pool)))
-    write_csv(os.path.join(OUT, "blind_test_20.csv"),
-              ["sample_id", "platform", "channel", "title", "title_len", "publish_time"],
-              [{k: r[k] for k in ["sample_id", "platform", "channel", "title", "title_len", "publish_time"]} for r, _, _, _ in blind])
-    write_csv(os.path.join(OUT, "blind_test_answer_key.csv"),
-              ["sample_id", "platform", "y_true", "y_pred", "model_score"],
-              [{"sample_id": r["sample_id"], "platform": r["platform"], "y_true": yt, "y_pred": yp, "model_score": round(sc, 4)}
-               for r, yt, yp, sc in blind])
-    write_csv(os.path.join(OUT, "blind_test_record_template.csv"),
-              ["sample_id", "pure_human_label", "pure_human_seconds", "assisted_label", "assisted_seconds", "case_note", "timestamp"],
-              [{"sample_id": r["sample_id"], "pure_human_label": "", "pure_human_seconds": "",
-                "assisted_label": "", "assisted_seconds": "", "case_note": "", "timestamp": ""} for r, _, _, _ in blind])
-
-    with open(os.path.join(OUT, "metrics.json"), "w", encoding="utf-8") as f:
-        json.dump(res, f, ensure_ascii=False, indent=2)
-
-    lines = ["# 跨平台文案爆款潜力分类器 —— 评测结果摘要", "",
-             "复现命令：`python run_eval.py`（Python 3 标准库，随机种子 42）", "",
-             "- 原始 900 条（网易 300 条于 2026-12-30 统一重采真实评论总数、微博 16 条替换为归档满窗真实话题；详见 results/recapture_log.md）→ 900 条全部满足 ≥24h 稳定观察窗 → 有效 %d 条，正例 %d 条" % (len(rows), sum(r["y"] for r in rows)),
-             "- 主评测：留一平台测试（两个平台训练，到陌生平台测试）；辅评测：各平台内时间切分", "",
-             "## 三档阶梯对照（留一平台汇总，同一测试集）", "",
-             "| 档位 | 阈值 | TP | FP | FN | TN | Precision | Recall | Macro-F1 | 命中情况 |",
-             "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |"]
-    for k, label in [("baseline_majority", "最笨基线（多数类）"), ("context_only", "仅上下文基线"), ("context_plus_text", "上下文 + 文案文本")]:
-        m = res[k]
-        lines.append("| %s | %.2f | %d | %d | %d | %d | %.4f | %.4f | %.4f | %s |" % (
-            label, m["threshold"], m["TP"], m["FP"], m["FN"], m["TN"], m["precision"], m["recall"], m["macro_f1"], m["positive_hit"]))
-    ts = res["time_split_check"]
-    lines += ["", "## 辅评测：平台内时间切分（前 70%% 开发 / 后 30%% 测试，开发 %d / 测试 %d）" % (ts["dev"], ts["test"]), "",
-              "| 档位 | Precision | Recall | Macro-F1 | TP/FP/FN/TN |", "| --- | :---: | :---: | :---: | --- |"]
-    for k, label in [("baseline_majority", "最笨基线"), ("context_only", "仅上下文"), ("context_plus_text", "上下文+文本")]:
-        m = ts[k]
-        lines.append("| %s | %.4f | %.4f | %.4f | %d/%d/%d/%d |" % (label, m["precision"], m["recall"], m["macro_f1"], m["TP"], m["FP"], m["FN"], m["TN"]))
-    lines += ["", "## 分组审计（按平台，最终方案）", "",
-              "| 平台 | 样本数 | 误报率 FP | 漏报率 FN | Macro-F1 | TP/FP/FN/TN |", "| --- | :---: | :---: | :---: | :---: | --- |"]
-    for a in audit:
-        lines.append("| %s | %d | %.4f | %.4f | %.4f | %d/%d/%d/%d |" % (
-            a["platform"], a["n"], a["fp_rate"], a["fn_rate"], a["macro_f1"], a["TP"], a["FP"], a["FN"], a["TN"]))
-    lines += ["", "详见 `metrics.json`、`error_cases.csv` 与盲测三表。", ""]
-    with open(os.path.join(OUT, "evaluation_summary.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
-
-    print("==== 复现完成 ====")
-    print("有效样本 %d | 正例 %d | 留一平台测试集 %d" % (len(rows), sum(r["y"] for r in rows), len(metas)))
-    for k in ("baseline_majority", "context_only", "context_plus_text"):
-        m = res[k]
-        print("%-20s P=%.4f R=%.4f MacroF1=%.4f  TP/FP/FN/TN=%d/%d/%d/%d" % (
-            k, m["precision"], m["recall"], m["macro_f1"], m["TP"], m["FP"], m["FN"], m["TN"]))
-    print("错例 %d 条，盲测 20 条，结果已写入 results/" % len(errs))
-
-
-if __name__ == "__main__":
-    main()
+print("\n=== 数据 %d 开发%d / 锁死测试%d 分界%s ===" % (len(DATA), len(DEV), len(TEST), split_date))
+for name, m in ladder_out.items():
+    print("%-14s MacroF1=%.4f Acc=%.4f 多数类=%.4f 过载AUC=%.4f | 过载 TP=%d FP=%d FN=%d" %
+          (name, m["macro_f1"], m["accuracy"], m["majority_accuracy"], m["auc_over"],
+           m["per_class"]["2"]["TP"], m["per_class"]["2"]["FP"], m["per_class"]["2"]["FN"]))
+print("5折稳定性", json.dumps(stability, ensure_ascii=False))
+print("分组审计", json.dumps(audit, ensure_ascii=False))
+print("T2", json.dumps(t2["test_0.5"], ensure_ascii=False))
+tick("全部完成")
