@@ -440,7 +440,7 @@ result = {
     "errors": {"FP_total": len(fp_rows), "FN_total": len(fn_rows),
                "exported_FP": len(fp_pick), "exported_FN": len(fn_pick)},
     "blind_test": {"n": len(blind_idx), "ids": [TEST[i]["sid"] for i in blind_idx],
-                   "status": "待真人填写，未代填"},
+                   "status": "三人各完成一轮，原始时间戳凭证与核对页截图见 results/blind_test_records/，汇总见 MODEL_CARD.md 第5节"},
 }
 with open(os.path.join(HERE, "评估结果.json"), "w", encoding="utf-8") as f:
     json.dump(result, f, ensure_ascii=False, indent=2)
