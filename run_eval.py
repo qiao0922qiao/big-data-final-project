@@ -51,6 +51,7 @@ SEED = 42
 random.seed(SEED)
 ROOT = os.path.dirname(HERE)
 XLSX = next((p for p in (
+    os.path.join(HERE, "data", "qiao0922qiao", "抖音官号网感样本采集工作簿-900条.xlsx"),
     os.path.join(ROOT, "data", "qiao0922qiao", "抖音官号网感样本采集工作簿-900条.xlsx"),
     os.path.join(ROOT, "抖音官号网感样本采集工作簿-900条.xlsx"),
     os.path.join(ROOT, "..", "抖音官号网感样本采集工作簿-900条.xlsx"),
