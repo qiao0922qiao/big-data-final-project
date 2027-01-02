@@ -25,7 +25,7 @@ python run_eval.py && python 预审器.py
 | `model_b2.json` | B2 主方案模型参数，供预审器直接加载，无需重训 |
 | `评估结果.json` | 全部结构化指标、混淆矩阵、分组审计与副任务结果 |
 | `DATA_CARD.md` / `MODEL_CARD.md` | 按 REFORMS 精简模板填实的数据卡与模型卡 |
-| `12月31日课堂汇报.pptx` / `评测与审计报告.docx` | 课堂演示文稿与完整评测审计报告（数字全部来自 `评估结果.json`） |
+| `课堂汇报.pptx` / `评测与审计报告.docx` | 课堂演示文稿与完整评测审计报告（数字全部来自 `评估结果.json`） |
 | `make_deliverables.py` / `make_report.py` | PPT 与 DOCX 生成脚本（纯标准库，可复算交付文档） |
 | `analyze_table_Xy.csv` | 脱敏全量表（仅发布前特征 + 人工标签，不含评论与互动结果） |
 | `锁死测试集_198条.csv` | 按 2026-12-25 日期切分的锁死测试集 198 条（含 X 特征、y 标签与「是否盲测 20 条」标记；开发集 807 条不在此表） |
@@ -64,7 +64,7 @@ python run_eval.py && python 预审器.py
 | --- | --- | --- |
 | 源代码、DATA_CARD、MODEL_CARD、README、复现命令 | 根目录 `run_eval.py`、`预审器.py`、`DATA_CARD.md`、`MODEL_CARD.md`、`README.md` | 已完成 |
 | 脱敏分析表与结果表 | `analyze_table_Xy.csv`、`评估结果.json`、`典型错例清单_前20误报+20漏报.csv` | 已完成 |
-| 课堂汇报演示文稿 | `12月31日课堂汇报.pptx` | 已完成 |
+| 课堂汇报演示文稿 | `课堂汇报.pptx` | 已完成 |
 | 评测与审计报告 | `评测与审计报告.docx`（如需 PDF 请用 Word/WPS 另存为 PDF 后上传学习通） | 已完成（DOCX） |
 | 20 条盲测原始凭证 | `results/blind_test_records/` | 三人完整 CSV＋核对页截图已归档并复算；组长演示轮截图与说明单列留档 |
 | 协作留痕（个人提交 / Issue / 互审 PR） | GitHub Issues & PRs（#4 / #6 / #8，PR #10 / #11 已互审合并） | 盲测互审已留痕；其余个人提交与互审 PR 待真人完成，严禁代签 |
